@@ -70,8 +70,8 @@ export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
 
 /**
  * Partial updates merge windows by id; omitted windows remain unchanged.
- * `complete` marks an update that carries the account's session and weekly
- * windows, so it can stand in for a failed probe.
+ * `complete` marks an update that carries every window the provider currently
+ * reports, not just the one that changed, so it can stand in for a failed probe.
  */
 export const ProviderUsageLimitsUpdate = Schema.Struct({
   windows: Schema.Array(ServerProviderUsageWindow),

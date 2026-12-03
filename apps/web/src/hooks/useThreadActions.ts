@@ -659,21 +659,20 @@ export function useThreadActions() {
         return null;
       }
       // A shell that leaves idle subagent children out cannot prove nobody else uses the
-      // worktree, so the server's list decides. A failed read keeps the worktree.
-      if (environmentConfig?.shellThreadFamilies === true) {
-        const occupants = await loadWorktreeThreadIds({
-          environmentId: threadRef.environmentId,
-          input: { worktreePath },
-        });
-        return occupants._tag === "Success" &&
-          // T3 Code only offers to delete worktrees it made; the user's own keep their work.
-          occupants.value.managed !== false &&
-          !occupants.value.threadIds.some(
-            (threadId) => threadId !== threadRef.threadId && !removedIds.has(threadId),
-          )
-          ? worktreePath
-          : null;
-      }
+      // worktree, so the server's list decides. Only a server that says T3 Code made the worktree
+      // may remove it: a failed read, or an older server that cannot tell, keeps the user's own
+      // checkout.
+      const occupants = await loadWorktreeThreadIds({
+        environmentId: threadRef.environmentId,
+        input: { worktreePath },
+      });
+      return occupants._tag === "Success" &&
+        occupants.value.managed === true &&
+        !occupants.value.threadIds.some(
+          (threadId) => threadId !== threadRef.threadId && !removedIds.has(threadId),
+        )
+        ? worktreePath
+        : null;
       // Without worktreeThreadIds, deleting an archived thread must re-check a fresh
       // archived snapshot so a concurrent archive on another client keeps its checkout.
       if (archivedThread === null) {

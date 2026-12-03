@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
   onArchivedSnapshotRead: undefined as (() => void) | undefined,
   archivedSnapshotFails: false,
   sessionLookupFails: false,
+  worktreeManaged: true as boolean | undefined,
 }));
 
 vi.mock("gt-react", async (importOriginal) => {
@@ -107,7 +108,10 @@ vi.mock("../state/use-atom-query-runner", () => ({
         ? AsyncResult.failure(Cause.fail(new Error("Family lookup failed")))
         : AsyncResult.success({ threads: state.familyThreads })
       : family === "worktreeThreadIds"
-        ? AsyncResult.success({ threadIds: state.worktreeThreadIds })
+        ? AsyncResult.success({
+            threadIds: state.worktreeThreadIds,
+            ...(state.worktreeManaged === undefined ? {} : { managed: state.worktreeManaged }),
+          })
         : family === "archivedShellSnapshot"
           ? (() => {
               state.onArchivedSnapshotRead?.();
@@ -338,6 +342,7 @@ function archivedShell(
 
 beforeEach(() => {
   state.serverConfig.shellThreadFamilies = false;
+  state.worktreeManaged = true;
   state.familyLookupFails = false;
   state.familyThreads = [];
   state.worktreeThreadIds = [];
@@ -586,6 +591,24 @@ describe("thread action permissions", () => {
       "refreshStatus",
     ]);
   });
+
+  it.each([false, undefined])(
+    "never offers to delete a worktree unless the server says T3 Code made it (managed: %s)",
+    async (managed) => {
+      state.scopes
+        .get(secondary)!
+        .add(AuthOrchestrationOperateScope)
+        .add(AuthSourceControlWriteScope);
+      state.threads[0]!.worktreePath = "/repo-feature";
+      state.worktreeManaged = managed;
+      expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+      expect(state.confirm).not.toHaveBeenCalledWith(
+        expect.stringContaining("Delete the worktree too?"),
+        expect.anything(),
+      );
+      expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
+    },
+  );
 
   it("keeps an archived thread's worktree when another thread or project uses it", async () => {
     state.scopes

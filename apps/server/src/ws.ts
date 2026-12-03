@@ -350,6 +350,7 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { makeIsInsideManagedWorktreesDirectory } from "./worktreesDirectory.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -3420,6 +3421,7 @@ const layerWsRpc = (
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
         const taskFolders = yield* TaskFolders.TaskFolders;
+        const isInsideManagedWorktreesDirectory = yield* makeIsInsideManagedWorktreesDirectory;
         const layoutCommandApprovalWrites =
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -3717,16 +3719,18 @@ const layerWsRpc = (
               ),
             ),
           [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: (input) =>
-            taskFolders.worktreeThreadIds(input.worktreePath).pipe(
-              Effect.map((threadIds) => ({ threadIds })),
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationV2GetShellSnapshotError({
-                    message: "Failed to load the worktree's threads",
-                    cause,
-                  }),
+            Effect.all({
+              threadIds: taskFolders.worktreeThreadIds(input.worktreePath).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationV2GetShellSnapshotError({
+                      message: "Failed to load the worktree's threads",
+                      cause,
+                    }),
+                ),
               ),
-            ),
+              managed: isInsideManagedWorktreesDirectory(input.worktreePath),
+            }),
           [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
             Effect.annotateCurrentSpan({
               "orchestration_v2.command_id": input.commandId,
@@ -4831,33 +4835,45 @@ const layerWsRpc = (
               Effect.tap(() => refreshStatusForCwd(input.cwd)),
             ),
           [WS_METHODS.vcsRemoveWorktree]: (input) =>
-            taskFolders
-              .removeWorktree({
-                cwd: input.cwd,
-                path: input.path,
-                force: input.force === true,
-                projectCommands,
-              })
-              .pipe(
-                Effect.mapError((cause) =>
-                  cause._tag === "TaskFolderError"
-                    ? new GitCommandError({
-                        operation: "TaskFolders.remove",
-                        command: "git worktree remove",
-                        cwd: input.cwd,
-                        detail: cause.detail,
-                      })
-                    : cause,
-                ),
-                // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
-                // second refresh would queue behind this one and reread an unchanged repository.
-                // Subscribers of the removed checkout learn it is no longer a repository.
-                Effect.tap(() =>
-                  vcsStatusBroadcaster
-                    .refreshLocalStatus(input.path)
-                    .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
-                ),
+            // A checkout the user made is theirs, with whatever uncommitted work it holds.
+            isInsideManagedWorktreesDirectory(input.path).pipe(
+              Effect.filterOrFail(
+                (managed) => managed,
+                () =>
+                  new GitCommandError({
+                    operation: "GitWorkflowService.removeWorktree",
+                    command: "git worktree remove",
+                    cwd: input.cwd,
+                    detail: "T3 Code did not create this worktree, so it was kept.",
+                  }),
               ),
+              Effect.andThen(
+                taskFolders.removeWorktree({
+                  cwd: input.cwd,
+                  path: input.path,
+                  force: input.force === true,
+                  projectCommands,
+                }),
+              ),
+              Effect.mapError((cause) =>
+                cause._tag === "TaskFolderError"
+                  ? new GitCommandError({
+                      operation: "TaskFolders.remove",
+                      command: "git worktree remove",
+                      cwd: input.cwd,
+                      detail: cause.detail,
+                    })
+                  : cause,
+              ),
+              // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
+              // second refresh would queue behind this one and reread an unchanged repository.
+              // Subscribers of the removed checkout learn it is no longer a repository.
+              Effect.tap(() =>
+                vcsStatusBroadcaster
+                  .refreshLocalStatus(input.path)
+                  .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
+              ),
+            ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
               ? assertCheckoutIdle("GitWorkflowService.createRef", input.cwd)

@@ -666,6 +666,8 @@ export function useThreadActions() {
           input: { worktreePath },
         });
         return occupants._tag === "Success" &&
+          // T3 Code only offers to delete worktrees it made; the user's own keep their work.
+          occupants.value.managed !== false &&
           !occupants.value.threadIds.some(
             (threadId) => threadId !== threadRef.threadId && !removedIds.has(threadId),
           )

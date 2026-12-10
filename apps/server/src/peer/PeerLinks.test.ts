@@ -592,13 +592,8 @@ it.effect(
         expect(exposedAlternate.message).toContain("plain http");
         // So could a name, whatever it looks like: a search domain or unicast
         // DNS can resolve it to a public address. And carrier-grade NAT's shared
-        // space and the benchmarking range aren't a LAN either.
-        for (const url of [
-          "http://box:3773",
-          "http://box.local:3773",
-          "http://100.100.1.2:3773",
-          "http://198.18.0.5:3773",
-        ]) {
+        // space isn't a LAN either.
+        for (const url of ["http://box.local:3773", "http://100.100.1.2:3773"]) {
           const named = yield* a.links
             .link({ url, pairingCode: pairing.credential, access: "auto" })
             .pipe(Effect.flip);

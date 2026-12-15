@@ -3691,6 +3691,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (event.type === "agent.updated" || event.type === "config.updated") {
         // A live config reload may change native permissions; re-read them on next use.
         const target = event.location?.directory;
+        agentReloads += 1;
         for (const directory of agentRules.keys()) {
           if (target !== undefined && directoryKey(directory) !== directoryKey(target)) continue;
           staleAgentRules.add(directory);
@@ -4256,6 +4257,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
 
     const agentRules = new Map<string, ReadonlyMap<string, ReadonlyArray<Rule>>>();
     const staleAgentRules = new Set<string>();
+    // Counts reconnects and config reloads, so a list that overlapped one is not cached.
+    let agentReloads = 0;
     const reconnect = Effect.gen(function* () {
       // Release the borrow on every failure, including reconnect interruption, so spawned servers can idle-stop.
       const scope = yield* Scope.make();
@@ -4280,6 +4283,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       // A restarted server may load a changed native config; re-read permissions on next use.
       for (const directory of agentRules.keys()) staleAgentRules.add(directory);
       agentRules.clear();
+      agentReloads += 1;
       // A restarted server forgot T3's MCP servers; the next turn adds them again.
       // The user's stay tracked for removal: a server that only dropped its stream still holds them.
       // The gap may have started a pending prompt unseen, so none may set a later wake's boundary.
@@ -4438,6 +4442,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const agentRulesIn = Effect.fn("OpenCode2Adapter.agentRulesIn")(function* (directory: string) {
       const cached = agentRules.get(directory);
       if (cached !== undefined) return cached;
+      const reloads = agentReloads;
       if (staleAgentRules.delete(directory)) {
         // model.list waits for native config plugins; agent.list can return builtins before they load.
         yield* readModels(directory);
@@ -4453,7 +4458,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const known: ReadonlyMap<string, ReadonlyArray<Rule>> = new Map(
         listed.data.map((agent) => [agent.id, agent.permissions]),
       );
-      agentRules.set(directory, known);
+      // A reply that overlapped a reload or reconnect may predate it; the next write lists again.
+      if (agentReloads === reloads) agentRules.set(directory, known);
+      else staleAgentRules.add(directory);
       return known;
     });
 

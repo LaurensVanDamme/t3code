@@ -277,15 +277,20 @@ const RUNTIME_MODES_WITHOUT_AUTO = [
   "full-access",
 ] as const;
 
-/** Auto is offered only where the session advertises agy's own Auto; elsewhere it runs Supervised. */
+/**
+ * Auto is offered once a session advertises agy's own Auto. agy leaves Auto out of a session that
+ * could not load the account (offline, failed sign-in refresh), so such a session keeps `current`:
+ * only sign-in, sign-out or a required sign-in removes Auto. That session alone runs agy's `default`.
+ */
 function antigravityRuntimeModes(
   sessionSetupResult: AcpSessionRuntime.AcpSessionRuntimeStartResult["sessionSetupResult"],
+  current: ReadonlyArray<RuntimeMode>,
 ): ReadonlyArray<RuntimeMode> {
   return parseSessionModeState(sessionSetupResult)?.availableModes.some(
     (mode) => mode.id === "auto",
   )
     ? ["approval-required", "auto-accept-edits", "auto", "full-access"]
-    : RUNTIME_MODES_WITHOUT_AUTO;
+    : current;
 }
 
 export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(function* (
@@ -620,7 +625,6 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const before = yield* SubscriptionRef.get(metadata);
     const supportsTextGeneration = yield* options.supportsTextGeneration;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    const supportedRuntimeModes = antigravityRuntimeModes(started.sessionSetupResult);
     const sessionEmail = yield* readAccountEmail;
     const accountChanged = isOtherAccount(before.draft, sessionEmail);
     if (accountChanged) yield* resetUsage;
@@ -629,10 +633,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         state.authRevision !== before.authRevision &&
         state.draft.auth.status === "unauthenticated"
       ) {
-        return [supportedRuntimeModes, state] as const;
+        return [undefined, state] as const;
       }
       const { message: _previousMessage, ...draft } = state.draft;
       const email = state.authRevision === before.authRevision ? sessionEmail : draft.auth.email;
+      const previousModes = draft.supportedRuntimeModes ?? RUNTIME_MODES_WITHOUT_AUTO;
+      const supportedRuntimeModes = antigravityRuntimeModes(
+        started.sessionSetupResult,
+        previousModes,
+      );
       const workspaces = draft.workspaceSnapshots ?? [];
       const workspace = cwd ? workspaces.find((entry) => entry.cwd === cwd) : undefined;
       const skills = cwd ? discoveredSkills.get(cwd) : undefined;
@@ -678,13 +687,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             : {}),
         },
       } satisfies AntigravityProviderState;
-      return [draft.supportedRuntimeModes, next] as const;
+      return [{ previousModes, supportedRuntimeModes }, next] as const;
     });
     // Only a health check publishes limits. Publish the cleared ones before any read of the new
     // account, so a failed read cannot leave the previous account's windows under this address.
     // Reads wait from the moment the address is stored; a sign-out meanwhile cancels the read.
     // Forked: a health check can take 90 seconds and the session has already started.
-    const previousModes = yield* accountChanged
+    const stored = yield* accountChanged
       ? Effect.uninterruptible(
           Effect.gen(function* () {
             pendingAccountClears += 1;
@@ -707,7 +716,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           }),
         )
       : storeSession;
-    yield* rememberRuntimeModes(previousModes, supportedRuntimeModes);
+    if (stored) yield* rememberRuntimeModes(stored.previousModes, stored.supportedRuntimeModes);
     if (!accountChanged && (!before.draft.usageLimits || before.draft.usageLimits.unavailable)) {
       yield* refreshUsage();
     }
@@ -866,13 +875,20 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     onConfigOptionsUpdated,
     onAvailableCommands,
     // The new sign-in may be another account. Clear and republish its limits so a failed read
-    // cannot fall back to them; the session start then reads the new account's limits.
+    // cannot fall back to them; the session start then reads the new account's limits. Auto is
+    // cleared too: the sign-in's own session offers it again if the new account has it.
     onSignedIn: resetUsage.pipe(
       Effect.andThen(
-        SubscriptionRef.update(metadata, (state) => {
+        SubscriptionRef.modify(metadata, (state) => {
           const { usageLimits: _previousAccount, ...draft } = state.draft;
-          return { ...state, draft };
+          return [
+            draft.supportedRuntimeModes,
+            { ...state, draft: { ...draft, supportedRuntimeModes: RUNTIME_MODES_WITHOUT_AUTO } },
+          ] as const;
         }),
+      ),
+      Effect.flatMap((previousModes) =>
+        rememberRuntimeModes(previousModes, RUNTIME_MODES_WITHOUT_AUTO),
       ),
       Effect.andThen(
         Deferred.await(republish).pipe(

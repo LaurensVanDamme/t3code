@@ -241,6 +241,14 @@ describe("OpenCode replay fixtures", () => {
           (entry) => entry.type !== "runtime_exit" && entry.label === "session.step.started.3",
         );
         assert.isAtLeast(cut, 0);
+        // A reconnected server may have loaded a changed config, so the next turn lists agents again.
+        const relisted = recorded.entries.filter(
+          (entry) =>
+            entry.type !== "runtime_exit" &&
+            ["model.list", "model.list.response", "agent.list", "agent.list.response"].includes(
+              entry.label ?? "",
+            ),
+        );
         const transcript = yield* OpenCode2OrchestratorReplayHarness.decodeTranscript({
           ...recorded,
           scenario: name,
@@ -277,6 +285,7 @@ describe("OpenCode replay fixtures", () => {
               ],
               cursor: {},
             }),
+            ...relisted,
             out("session.prompt", { sessionID: BACKGROUND_PARENT, id: "<any>", text: "<any>" }),
             reply("session.prompt", {
               data: {

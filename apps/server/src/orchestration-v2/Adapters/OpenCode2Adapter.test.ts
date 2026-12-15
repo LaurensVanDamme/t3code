@@ -490,21 +490,17 @@ const openResumed = Effect.fn("openResumed")(function* (
       ...(opts?.version === "2.2.5" || opts?.version === "2.2.6"
         ? req("rpc.call", "<any>", { output: null })
         : []),
+      ...req("agent.list", "<any>", agentList),
+      ...(opts?.supervised
+        ? req("session.update", { sessionID: SESSION, permissions: supervisedRules })
+        : []),
       ...(opts?.shellRecovery ??
         (opts?.version === undefined
           ? []
           : opts.version === "2.2.6"
             ? req("job.list", { kind: "shell" }, { data: [] })
             : emptyShells)),
-      ...withInstructions([
-        ...(opts?.supervised
-          ? [
-              ...req("agent.list", "<any>", agentList),
-              ...req("session.update", { sessionID: SESSION, permissions: supervisedRules }),
-            ]
-          : []),
-        ...entries,
-      ]),
+      ...withInstructions(entries),
     ],
     opts,
   );
@@ -766,8 +762,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       ];
       const planRules = [
         rule("*", "*", "allow"),
+        ...buildPaths,
         rule("edit", "*", "deny"),
-        ...planPaths,
+        ...planPaths.slice(buildPaths.length),
         ...mcpRules,
       ];
       const planAgents = {
@@ -808,8 +805,18 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             { sessionID: SESSION },
             sessionInfo({ permissions: planRules }),
           ),
-          ...req("session.update", { sessionID: SESSION, permissions: t3Rules }),
+          // Until the next turn switches back to build, the session runs plan, whose denies Full access keeps.
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [
+              rule("*", "*", "allow"),
+              rule("edit", "*", "deny"),
+              ...planPaths.slice(buildPaths.length),
+              ...mcpRules,
+            ],
+          }),
           ...req("session.switchAgent", { sessionID: SESSION, agent: "build" }),
+          ...req("session.update", { sessionID: SESSION, permissions: t3Rules }),
           ...promptSeq(),
           execOk(),
         ]),
@@ -1453,7 +1460,6 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       const { thread } = yield* openResumed([
         ...bgLaunch(CHILD),
         execOk(),
-        ...req("agent.list", "<any>", agentList),
         ...req("session.update", { sessionID: SESSION, permissions: supervisedRules }),
         ...req("session.update", {
           sessionID: CHILD,
@@ -1691,6 +1697,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...dirModels(target),
           ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
           ...openRequests(),
+          ...req(
+            "agent.list",
+            { "location[directory]": target },
+            { ...agentList, location: { directory: target } },
+          ),
           ...req("session.move", { sessionID: SESSION, directory: target }),
           ...req(
             "session.prompt",
@@ -1850,6 +1861,133 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         },
       });
       assert.equal(created.currentProviderThread().nativeThreadRef?.nativeId, SESSION);
+    }),
+  );
+
+  it.effect.each([
+    ["auto", true],
+    ["auto", false],
+    ["full-access", true],
+    ["approval-required", true],
+  ] as const)(
+    "preserves OpenCode permissions in %s (configured: %s)",
+    ([runtimeMode, configured]) =>
+      Effect.gen(function* () {
+        const nativeRules = configured
+          ? [
+              rule("shell", "*", "allow"),
+              rule("shell", "git push *", "ask"),
+              rule("shell", "rm *", "deny"),
+              rule("read", "*.env*", "deny"),
+              rule("read", "*.env.example", "allow"),
+              rule("webfetch", "*", "ask"),
+            ]
+          : [];
+        const permissions = [
+          ...(runtimeMode === "auto"
+            ? [...supervisedRules.slice(configured ? 1 : 0, 3), ...buildPaths, ...nativeRules]
+            : runtimeMode === "full-access"
+              ? [t3Rules[0], ...nativeRules.slice(2, -1), rule("webfetch", "*", "allow")]
+              : supervisedRules.slice(0, 4)),
+          ...mcpRules,
+        ];
+        const h = yield* openHarness([
+          ...opening,
+          ...req("agent.list", "<any>", {
+            ...agentList,
+            data: agentList.data.map((agent) => ({
+              ...agent,
+              permissions: [...agent.permissions, ...nativeRules],
+            })),
+          }),
+          ...reqData(
+            "session.create",
+            {
+              location: { directory: WORK },
+              model: { providerID: "opencode", id: "big-pickle" },
+              permissions,
+            },
+            sessionInfo({ permissions }),
+          ),
+        ]);
+        const created = yield* h.ensureThread({ runtimePolicy: { ...policy(), runtimeMode } });
+        assert.equal(created.currentProviderThread().nativeThreadRef?.nativeId, SESSION);
+      }),
+  );
+
+  it.effect.each(["auto", "full-access"] as const)(
+    "retains ordered native edit denies and exceptions in %s plan mode",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        const privatePath = rule("edit", "/plans/private/*", "allow");
+        const denied = rule("edit", "/plans/*", "deny");
+        const allowed = rule("edit", "/plans/allowed.md", "allow");
+        const externalDeny = rule("external_directory", "/private/*", "deny");
+        const externalAsk = rule("external_directory", "/private/reference/*", "ask");
+        const externalFallback = rule("external_directory", "*", "ask");
+        const permissions = [
+          runtimeMode === "full-access" ? t3Rules[0] : supervisedRules[0],
+          // Native outside-directory rules keep their order, ahead of any session grant.
+          externalDeny,
+          ...(runtimeMode === "full-access"
+            ? [
+                { ...externalAsk, effect: "allow" },
+                { ...externalFallback, effect: "allow" },
+              ]
+            : [externalAsk, externalFallback]),
+          rule("edit", "*", "deny"),
+          ...buildPaths,
+          privatePath,
+          denied,
+          allowed,
+          ...mcpRules,
+        ];
+        const h = yield* openHarness([
+          ...opening,
+          ...req("agent.list", "<any>", {
+            ...agentList,
+            data: agentList.data.map((agent) => ({
+              ...agent,
+              permissions: [
+                ...agent.permissions,
+                privatePath,
+                { ...denied, effect: "allow" },
+                denied,
+                allowed,
+                externalDeny,
+                externalAsk,
+                externalFallback,
+              ],
+            })),
+          }),
+          ...reqData(
+            "session.create",
+            {
+              location: { directory: WORK },
+              model: { providerID: "opencode", id: "big-pickle" },
+              permissions,
+            },
+            sessionInfo({ permissions }),
+          ),
+        ]);
+        const created = yield* h.ensureThread({
+          runtimePolicy: { ...policy(), runtimeMode, interactionMode: "plan" },
+        });
+        assert.equal(created.currentProviderThread().nativeThreadRef?.nativeId, SESSION);
+      }),
+  );
+
+  it.effect("does not create an unrestricted session when native permissions cannot be read", () =>
+    Effect.gen(function* () {
+      const h = yield* openHarness([
+        ...opening,
+        ...req("agent.list", "<any>", {
+          status: 500,
+          body: { _tag: "UnknownError", message: "Cannot load permissions" },
+        }),
+      ]);
+      const failed = yield* h.ensureThread({ runtimePolicy: policy() }).pipe(Effect.flip);
+      assert.equal(failed._tag, "ProviderAdapterEnsureThreadError");
     }),
   );
 
@@ -2036,6 +2174,21 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             "msg_before_gap",
           ),
           ...reconnected({}, "succeeded"),
+          // The restarted server may have loaded a changed config, so its native rules are read again.
+          ...dirModels(WORK),
+          ...req("agent.list", "<any>", {
+            ...agentList,
+            data: agentList.data.map((agent) => ({
+              ...agent,
+              permissions: [...agent.permissions, rule("shell", "*", "deny")],
+            })),
+          }),
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [t3Rules[0], rule("shell", "*", "deny"), ...mcpRules],
+          }),
+          ...promptSeq(),
+          execOk(),
         ]);
         assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
         assert.includeMembers(turnItemTags(harness), [
@@ -2047,6 +2200,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           .findLast((t) => t.completedAt !== null)?.turnTokenUsage;
         assert.deepInclude(usage, { usageStatus: "partial", inputTokens: 100, outputTokens: 10 });
         assert.notProperty(usage, "models");
+        assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
       }),
   );
 
@@ -2815,6 +2969,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...opening,
           ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
           ...openRequests(),
+          ...req("agent.list", "<any>", agentList),
           ...rulesOut(["docs", "docs_wiki"], ["grill-me"]),
           ...addMcp("docs"),
           ...addMcp("docs_wiki"),
@@ -2830,6 +2985,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...addMcp("docs"),
           ...promptSeq("<any>", PROMPT_ID),
           ...reconnected({}, "succeeded"),
+          ...dirModels(WORK),
+          ...req("agent.list", "<any>", agentList),
           ...rmMcp("docs_wiki"),
           ...addMcp("docs"),
           ...promptSeq(),
@@ -3203,6 +3360,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             : []),
           ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
           ...openRequests(),
+          ...req("agent.list", "<any>", agentList),
           ...withInstructions([
             ...promptSeq(),
             ...(trigger === "model.updated"
@@ -3438,6 +3596,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...activeSeq(),
         ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
         ...openRequests(),
+        ...req("agent.list", "<any>", agentList),
         ...messageGet(tSecond),
         ...revertSeq(tSecond, tFirst),
       ]);
@@ -3548,6 +3707,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...interruptSeq(),
           ...activeSeq(),
           ...reqData("session.fork", { sessionID: SESSION }, sessionInfo({ id: FORK })),
+          ...req(
+            "agent.list",
+            { "location[directory]": target },
+            { ...agentList, location: { directory: target } },
+          ),
           ...req("session.update", {
             sessionID: FORK,
             permissions: [
@@ -3775,6 +3939,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             },
             { output: nativeGoal("paused") },
           ),
+          ...req("agent.list", "<any>", agentList),
           ...emptyShells,
           ...withInstructions([
             ...req("rpc.call", "<any>", { output: nativeGoal("paused") }),

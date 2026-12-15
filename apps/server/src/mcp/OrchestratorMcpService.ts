@@ -68,6 +68,7 @@ import {
   ThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
+  orchestratorMcpScheduledTaskBoundTarget,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
   liveQuestionRequestIds,
@@ -327,9 +328,6 @@ function agentStopReason(reason: string | undefined): string {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-const BOUND_TARGET_REFUSAL =
-  "`target` sets the model for runs that start a new thread. This task's runs post in its bound thread, which uses that thread's model. Set bindToCurrentThread: false to choose one.";
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
   return {
@@ -2779,8 +2777,11 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
-      if (input.target !== undefined && bindToCurrentThread) {
-        return yield* failure("invalid_request", BOUND_TARGET_REFUSAL);
+      if (input.target !== undefined && bindToCurrentThread && parent !== undefined) {
+        return yield* failure(
+          "invalid_request",
+          orchestratorMcpScheduledTaskBoundTarget(parent.thread.id),
+        );
       }
       const { modelSelection, runtimeMode } = yield* resolveScheduledTaskSelection(
         project,
@@ -2907,7 +2908,10 @@ const make = Effect.gen(function* () {
               ? parent.thread.id
               : null;
         if (input.target !== undefined && threadId !== null) {
-          return yield* failure("invalid_request", BOUND_TARGET_REFUSAL);
+          return yield* failure(
+            "invalid_request",
+            orchestratorMcpScheduledTaskBoundTarget(threadId),
+          );
         }
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =

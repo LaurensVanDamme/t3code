@@ -2468,6 +2468,22 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
       return `The head is now ${head}, not ${input.expectedHeadSha}. Review the new commits first.`;
     }
   }
+  // A task a prior result shows as bound keeps its thread unless the call unbinds it.
+  if (
+    name === "schedule_task" &&
+    input.target !== undefined &&
+    input.bindToCurrentThread !== false
+  ) {
+    const bound = (sample.testCase.setup.priorTurns ?? [])
+      .flatMap((turn) => turn.toolCalls ?? [])
+      .flatMap(({ result }) =>
+        isRecord(result) && Array.isArray(result.tasks) ? result.tasks : [result],
+      )
+      .find((task) => isRecord(task) && task.scheduledTaskId === input.scheduledTaskId);
+    if (isRecord(bound) && typeof bound.boundThreadId === "string") {
+      return Contracts.orchestratorMcpScheduledTaskBoundTarget(bound.boundThreadId);
+    }
+  }
   return undefined;
 };
 

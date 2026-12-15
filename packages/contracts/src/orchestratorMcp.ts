@@ -231,6 +231,10 @@ export const orchestratorMcpQuestionBlocksSend = (
 ): string =>
   `Nothing was sent: thread ${threadId} is waiting on a question, and a message cannot reach it. Read the question with t3_pending_request action read, threadId ${threadId}, and requestId ${requestIds.join(" or ")}. Answer it with action respond only when the answer follows from the user's instructions; otherwise ask the user. Never guess an answer.`;
 
+/** Why `schedule_task` refused a `target` for a task whose runs post in a bound thread. Nothing was saved. */
+export const orchestratorMcpScheduledTaskBoundTarget = (threadId: string): string =>
+  `Nothing was saved: this task's runs post in thread ${threadId} and use that thread's current model, so \`target\` does not apply. To change the model, call t3_thread_configure with threadId ${threadId}; that thread's own turns change too. Unbind with bindToCurrentThread: false only if the user wants each run to start a new thread in a new worktree.`;
+
 /** Why `t3_thread_send` refused a subagent its provider runs. Nothing was sent or claimed. */
 export const orchestratorMcpReadOnlySubagentSend = (input: {
   readonly threadId: string;

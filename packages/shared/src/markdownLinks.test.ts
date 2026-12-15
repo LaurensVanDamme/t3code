@@ -221,6 +221,10 @@ describe("extractMarkdownLinkHrefs", () => {
         "screenshots/my shot (1).png",
       ],
     ],
+    [
+      "[a.ts](/repo/a.ts, /repo/b.ts) [here](./setup then ./run.sh) [C drive](C:/ is the system drive) ![x](/Users/me/a.png and more text) [step](and/or something.else)",
+      [],
+    ],
   ])("keeps balanced parentheses in a destination like the parser: %s", (markdown, hrefs) => {
     expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
   });

@@ -1,5 +1,5 @@
 import { decodeString } from "micromark-util-decode-string";
-import type { mediaKindFromPath } from "./mediaPreview.ts";
+import { mediaKindFromPath } from "./mediaPreview.ts";
 import {
   isHostPath,
   isNetworkPath,
@@ -986,6 +986,8 @@ const MAX_BARE_DESTINATION_PAREN_DEPTH = 32;
 
 const EXPLICIT_SPACED_PATH_PREFIX =
   /^(?:\/(?![/\\])|~[\\/]|[A-Za-z]:[\\/]|\.\.?[\\/]|file:\/\/\/)/i;
+// A space before another path start ends one path and begins the next: `(/a.ts, /b.ts)`.
+const SPACE_BEFORE_PATH_START_PATTERN = /[ \t](?:[\\/]|\.\.?[\\/]|~[\\/]|[A-Za-z]:[\\/])/;
 
 function hasTrailingUnescapedBackslash(value: string): boolean {
   let count = 0;
@@ -1080,16 +1082,23 @@ export function spacedFilePathDestinationEnd(
     return null;
   }
   const parsed = parseMarkdownFileLink(path);
-  if (!parsed) return null;
+  if (!parsed || SPACE_BEFORE_PATH_START_PATTERN.test(parsed.path)) return null;
+  const found = { hrefEnd, end: closeParen + 1 };
+  // Without a root or `./`, prose such as `(and/or something.else)` has a relative path's shape,
+  // so only a media file in a folder counts.
   if (!prefix) {
-    // Unprefixed relative paths require a slash and a file-shaped basename so prose like `(a/b c)` stays text.
-    if (!PATH_SEPARATOR_PATTERN.test(parsed.path)) return null;
-    const basename = parsed.path.split(PATH_SEPARATOR_PATTERN).at(-1) ?? "";
-    if (!FILE_EXTENSION_PATTERN.test(basename) && !EXTENSIONLESS_FILE_NAMES.has(basename)) {
-      return null;
-    }
+    return PATH_SEPARATOR_PATTERN.test(parsed.path) && mediaKindFromPath(parsed.path)
+      ? found
+      : null;
   }
-  return { hrefEnd, end: closeParen + 1 };
+  // A folder ends in a separator. Prose after a path (`(C:/ is the system drive)`,
+  // `(/a.png and more)`) leaves no file name.
+  const basename = parsed.path.split(PATH_SEPARATOR_PATTERN).at(-1) ?? "";
+  return basename === "" ||
+    FILE_EXTENSION_PATTERN.test(basename) ||
+    EXTENSIONLESS_FILE_NAMES.has(basename)
+    ? found
+    : null;
 }
 
 function bareMarkdownLinkDestinationEnd(markdown: string, start: number): number | null {

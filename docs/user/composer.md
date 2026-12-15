@@ -57,7 +57,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Custom models and defaults
 
-- **Remembered defaults**: T3 Code remembers your last provider, model, and options for new threads. A project's configured model overrides this. Leaving reasoning level or service tier unset uses the provider's default.
+- **Remembered defaults**: A new thread starts with the provider, model, options, and permission mode you last used in that project. A model or permission mode configured on the project overrides this. In a project you have not used yet, new threads use your defaults from **Settings → Threads → New threads**, or the model you last picked when no default model is set. Leaving reasoning level or service tier unset uses the provider's default.
 - **Custom models**: Add unlisted models in **Settings → Providers → Models** (web and desktop; not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
 

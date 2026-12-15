@@ -1,12 +1,21 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ScopedProjectRef,
+import type { ProjectLastUsedSettings } from "@t3tools/client-runtime/state/project-last-used-settings";
+import {
+  managedRuntimeModeDenial,
+  type ManagedPolicySummary,
+  type EnvironmentId,
+  type ModelSelection,
+  type ProjectId,
+  type RuntimeMode,
+  type ScopedProjectRef,
+  type ServerProvider,
+  type ServerSettings,
 } from "@t3tools/contracts";
+import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import type { ResolvedProjectSettings } from "@t3tools/shared/projectSettings";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
+import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 
 type ComposerModelSelectionState = Pick<
   ComposerThreadDraftState,
@@ -44,16 +53,73 @@ export function resolveNewDraftStartFromOrigin(input: {
   return input.envMode === "worktree" && input.newWorktreesStartFromOrigin;
 }
 
-export function resolveNewThreadModelSelectionOverride(input: {
-  readonly projectDefaultSelection: ModelSelection | null;
-  readonly carrySelection: ModelSelection | null;
-  readonly carrySourceDraftId: string | null;
-  readonly destinationDraftId: string;
-}): ModelSelection | null {
-  return (
-    input.projectDefaultSelection ??
-    (input.carrySourceDraftId === input.destinationDraftId ? null : input.carrySelection)
+/**
+ * A runtime mode configured on the project wins over the project's last-used one,
+ * which yields to the server's policy-clamped default when the policy denies it.
+ */
+export function resolveDefaultRuntimeMode(
+  projectSettings: ResolvedProjectSettings,
+  lastUsedRuntimeMode: RuntimeMode | null,
+  managedPolicy: ManagedPolicySummary | undefined,
+): RuntimeMode {
+  const inherited =
+    projectSettings.sources.defaultRuntimeMode === "environment" ? lastUsedRuntimeMode : null;
+  return inherited !== null && managedRuntimeModeDenial(managedPolicy, inherited) === undefined
+    ? inherited
+    : projectSettings.settings.defaultRuntimeMode;
+}
+
+/**
+ * What a new thread in a project starts with when the draft has no pick of its
+ * own: a setting configured on the project itself wins, then the project's
+ * last user-used settings, then environment defaults. Only defaults give way
+ * to the usage-limit fallback; a model the user last ran here is their pick.
+ */
+export function resolveNewThreadDefaults(input: {
+  readonly projectId: ProjectId;
+  readonly projectSettings: ResolvedProjectSettings;
+  readonly lastUsed: ProjectLastUsedSettings | null;
+  readonly serverSettings: ServerSettings | undefined;
+  readonly managedPolicy: ManagedPolicySummary | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly hasStickyProvider: boolean;
+  readonly now: number;
+}): {
+  readonly modelSelection: ModelSelection | null;
+  readonly runtimeMode: RuntimeMode;
+} {
+  const { settings, sources } = input.projectSettings;
+  const runtimeMode = resolveDefaultRuntimeMode(
+    input.projectSettings,
+    input.lastUsed?.runtimeMode ?? null,
+    input.managedPolicy,
   );
+  const projectSelection =
+    sources.defaultModelSelection === "environment" ? null : settings.defaultModelSelection;
+  if (!projectSelection && input.lastUsed) {
+    return { modelSelection: input.lastUsed.modelSelection, runtimeMode };
+  }
+  const defaultSelection = settings.defaultModelSelection ?? null;
+  const resolution = resolveNewThreadModelSelection({
+    defaultSelection:
+      defaultSelection ??
+      (input.hasStickyProvider || !input.serverSettings
+        ? null
+        : resolveProjectDefaultProviderModelSelection(
+            input.providers,
+            input.serverSettings,
+            input.projectId,
+          )),
+    fallbackSelection: input.serverSettings?.fallbackModelSelection ?? null,
+    providers: input.providers,
+    ...(input.serverSettings ? { settings: input.serverSettings } : {}),
+    projectId: input.projectId,
+    now: input.now,
+  });
+  return {
+    modelSelection: resolution.fallback ? resolution.selection : defaultSelection,
+    runtimeMode,
+  };
 }
 
 export function hasExplicitComposerModelSelection(

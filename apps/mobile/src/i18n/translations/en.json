@@ -14067,8 +14067,8 @@
   "5f3039a039b10d25": ["Full takes effect immediately on ", ["names"], "."],
   "e2b6688bb2fd43bb": "Theo’s public export",
   "ab28de04b2e46e06": "Stops usage events, error and crash reports, connection diagnostics and agent feedback. Queued telemetry is dropped.",
-  "2e68ae05b0c7a9b3": "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides repository and custom model names.",
-  "ff10758c8275086f": "Full adds custom model names, error and performance reports, and Git remote names like github.com/acme/app, even for private repositories.",
+  "5a417145f01efae8": "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides custom model names.",
+  "574ae874f294afbc": "Full adds custom model names, error and crash reports, performance timings, tool call counts and the names of settings you changed.",
   "23ab04030ff1775e": "By default, T3 Code sends usage events with hashed IDs, crash reports and connection diagnostics. Choose a level in Settings > About T3 Code > Diagnostics.",
   "354250bda04bf4d3": "This phone also sends crash reports."
 }

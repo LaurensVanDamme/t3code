@@ -2,6 +2,20 @@
 // device, before the event is queued. Ingest (`/v2/events`) keeps the same lists and drops what it
 // does not know, so a new event or property needs an entry in both before it is stored.
 
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { CLIENT_LABS_SETTING_KEYS } from "@t3tools/contracts/settings";
+
+/** The turn items that are tool calls, and the Full field that counts each kind per turn. */
+export const TOOL_COUNT_FIELDS = {
+  command_execution: "commandExecutionCount",
+  file_change: "fileChangeCount",
+  file_search: "fileSearchCount",
+  web_search: "webSearchCount",
+  subagent: "subagentCount",
+  dynamic_tool: "dynamicToolCount",
+} as const satisfies Partial<Record<OrchestrationV2TurnItem["type"], string>>;
+export type ToolCountField = (typeof TOOL_COUNT_FIELDS)[keyof typeof TOOL_COUNT_FIELDS];
+
 type Check = (value: unknown) => unknown;
 type Fields = Readonly<Record<string, Check>>;
 
@@ -24,7 +38,6 @@ const SAFE_MODEL =
   /^(?:custom:[A-Za-z0-9._-]{1,64}|[A-Za-z0-9][A-Za-z0-9._:-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._:-]{0,63})?)$/;
 const APP_FRAME =
   /^(?:(?:apps|packages)\/[a-z0-9-]{1,40}\/src\/[A-Za-z0-9_./-]{1,160}|(?:dist|assets)\/[A-Za-z0-9._-]{1,120})(?::\d{1,7})?$/;
-const REPO = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,199}$/;
 const FEEDBACK_SUBJECT = /^[A-Za-z0-9_.:-]{1,64}(?: [A-Za-z0-9_-]{1,32}){0,3}$/;
 
 const matches =
@@ -79,7 +92,8 @@ const CLIENT: Fields = {
   connectionMethod: token,
 };
 
-const REPOSITORY: Fields = { repo: matches(REPO), repoHostKind: token };
+// Labs toggles a client keeps on the device. The server's own are in `nonDefaultSettingKeys`.
+const CLIENT_FULL: Fields = { clientLabs: list(oneOf(...CLIENT_LABS_SETTING_KEYS), 8) };
 
 const SELECTION: Fields = {
   reportVersion: count,
@@ -114,8 +128,12 @@ const PROVIDER_FULL: Fields = {
   providerAuthKind: token,
   acpAgentId: token,
   ttftMs: amount,
-  ...REPOSITORY,
 };
+
+// How many tool calls of each kind a provider turn made. Never a tool name or an argument.
+const TOOL_COUNTS: Fields = Object.fromEntries(
+  Object.values(TOOL_COUNT_FIELDS).map((field) => [field, count]),
+);
 
 const CHATGPT: Fields = {
   flow: token,
@@ -139,10 +157,12 @@ const EVENTS: Readonly<Record<string, EventSpec>> = {
       providerInstanceCount: count,
       enabledDrivers: list(token, 32),
       nonDefaultSettingKeys: list(token, 64),
+      dbSetupMs: amount,
+      dbMigrated: bool,
     },
   },
-  "client.turn.requested": { fields: CLIENT, full: REPOSITORY },
-  "client.thread.started": { fields: { ...CLIENT, workspaceStrategy: token }, full: REPOSITORY },
+  "client.turn.requested": { fields: CLIENT, full: CLIENT_FULL },
+  "client.thread.started": { fields: { ...CLIENT, workspaceStrategy: token }, full: CLIENT_FULL },
   "feature.used": { fields: { feature: token, variant: token, surface: CLIENT.surface! } },
   "install.owner_observed": {
     fields: {
@@ -160,7 +180,7 @@ const EVENTS: Readonly<Record<string, EventSpec>> = {
       segment: token,
       childKind: token,
     },
-    full: PROVIDER_FULL,
+    full: { ...PROVIDER_FULL, ...TOOL_COUNTS },
   },
   "provider.request.completed": {
     fields: {
@@ -252,6 +272,8 @@ const EVENTS: Readonly<Record<string, EventSpec>> = {
       suppressedCount: count,
     },
   },
+  // A run that failed because its provider process ended by itself.
+  "provider.session.crashed": { fullOnly: true, fields: {}, full: { provider: token } },
   "perf.signal": {
     fullOnly: true,
     fields: {},

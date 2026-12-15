@@ -23596,8 +23596,8 @@
   "6cb68f069d92ec24": "Telemetria",
   "5d54f2709400fd46": "privacidade análise dados de uso rastreamento desativar diagnósticos relatórios de falhas desativada mínima completa",
   "ab28de04b2e46e06": "Interrompe os eventos de uso, relatórios de erros e falhas, diagnósticos de conexão e feedback dos agentes. A telemetria na fila é descartada.",
-  "2e68ae05b0c7a9b3": "Envia eventos de uso com hashes de IDs, provedores, modelos do catálogo e contagens de tokens, além de diagnósticos de conexão. Oculta os nomes dos repositórios e dos modelos personalizados.",
-  "ff10758c8275086f": "A telemetria completa adiciona nomes de modelos personalizados, relatórios de erros e desempenho e nomes de repositórios Git remotos como github.com/acme/app, inclusive de repositórios privados.",
+  "5a417145f01efae8": "Envia eventos de uso com hashes de IDs, provedores, modelos do catálogo e contagens de tokens, além de diagnósticos de conexão. Oculta os nomes dos modelos personalizados.",
+  "574ae874f294afbc": "A telemetria completa adiciona nomes de modelos personalizados, relatórios de erros e falhas, medições de desempenho, contagens de chamadas de ferramentas e os nomes das configurações que você alterou.",
   "12b34c0409ab73fb": "A telemetria está desativada neste dispositivo. Confira o nível de cada computador nas Configurações.",
   "ba54954593729784": [
     "Por padrão, o T3 Code envia eventos de uso com hashes de IDs e diagnósticos de conexão. Consulte a",

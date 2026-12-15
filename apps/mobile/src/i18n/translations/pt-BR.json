@@ -14284,8 +14284,8 @@
   "5f3039a039b10d25": ["A telemetria completa entra em vigor imediatamente em ", ["names"], "."],
   "e2b6688bb2fd43bb": "Exportação pública do Theo",
   "ab28de04b2e46e06": "Interrompe os eventos de uso, relatórios de erros e falhas, diagnósticos de conexão e feedback dos agentes. A telemetria na fila é descartada.",
-  "2e68ae05b0c7a9b3": "Envia eventos de uso com hashes de IDs, provedores, modelos do catálogo e contagens de tokens, além de diagnósticos de conexão. Oculta os nomes dos repositórios e dos modelos personalizados.",
-  "ff10758c8275086f": "A telemetria completa adiciona nomes de modelos personalizados, relatórios de erros e desempenho e nomes de repositórios Git remotos como github.com/acme/app, inclusive de repositórios privados.",
+  "5a417145f01efae8": "Envia eventos de uso com hashes de IDs, provedores, modelos do catálogo e contagens de tokens, além de diagnósticos de conexão. Oculta os nomes dos modelos personalizados.",
+  "574ae874f294afbc": "A telemetria completa adiciona nomes de modelos personalizados, relatórios de erros e falhas, medições de desempenho, contagens de chamadas de ferramentas e os nomes das configurações que você alterou.",
   "23ab04030ff1775e": "Por padrão, o T3 Code envia eventos de uso com hashes de IDs, relatórios de falhas e diagnósticos de conexão. Escolha um nível em Configurações > Sobre o T3 Code > Diagnósticos.",
   "354250bda04bf4d3": "Este celular também envia relatórios de falhas."
 }

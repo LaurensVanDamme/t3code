@@ -697,6 +697,14 @@ export const ClientSettingsSchema = Schema.Struct({
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
+
+/** Labs toggles saved on the client. Full telemetry reports the names of those that are on. */
+export const CLIENT_LABS_SETTING_KEYS = [
+  "boringSidebarEnabled",
+  "boringSidebarMultilineRows",
+  "sidebarThreadGroupTint",
+  "threadPopoutWindowsEnabled",
+] as const satisfies ReadonlyArray<keyof ClientSettings>;
 export type ClientSettingsPatch = Partial<ClientSettings>;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});

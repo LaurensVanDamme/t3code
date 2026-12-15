@@ -50,6 +50,8 @@ export class RelayDeviceIdentity extends Context.Service<
 export class AnalyticsDevice extends Context.Reference<{
   readonly enabled: () => boolean;
   readonly id: Effect.Effect<Option.Option<string>>;
+  /** Names of the Labs toggles that are on in this client. Empty unless the client is at Full. */
+  readonly labs?: () => ReadonlyArray<string>;
 }>("@t3tools/client-runtime/platform/capabilities/AnalyticsDevice", {
   defaultValue: () => ({ enabled: () => false, id: Effect.succeedNone }),
 }) {}

@@ -23587,8 +23587,8 @@
   "6cb68f069d92ec24": "Telemetría",
   "5d54f2709400fd46": "privacidad analítica datos de uso seguimiento exclusión diagnósticos informes de fallos desactivada mínima completa",
   "ab28de04b2e46e06": "Detiene los eventos de uso, los informes de errores y cierres inesperados, los diagnósticos de conexión y los comentarios de agentes. Se descarta la telemetría en cola.",
-  "2e68ae05b0c7a9b3": "Envía eventos de uso con hashes de identificadores, proveedores, modelos del catálogo y recuentos de tokens, además de diagnósticos de conexión. Oculta los nombres de repositorios y modelos personalizados.",
-  "ff10758c8275086f": "Completa añade nombres de modelos personalizados, informes de errores y rendimiento y nombres de remotos de Git como github.com/acme/app, incluso en repositorios privados.",
+  "5a417145f01efae8": "Envía eventos de uso con hashes de identificadores, proveedores, modelos del catálogo y recuentos de tokens, además de diagnósticos de conexión. Oculta los nombres de modelos personalizados.",
+  "574ae874f294afbc": "Completa añade nombres de modelos personalizados, informes de errores y fallos, tiempos de rendimiento, recuentos de llamadas a herramientas y los nombres de los ajustes que cambiaste.",
   "12b34c0409ab73fb": "La telemetría está desactivada en este dispositivo. Consulta el nivel de cada equipo en Ajustes.",
   "ba54954593729784": [
     "De forma predeterminada, T3 Code envía eventos de uso con hashes de identificadores y diagnósticos de conexión. Consulta la",

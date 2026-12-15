@@ -23283,8 +23283,8 @@
   "6cb68f069d92ec24": "Telemetry",
   "5d54f2709400fd46": "privacy analytics usage data tracking opt out diagnostics crash reports off minimal full",
   "ab28de04b2e46e06": "Stops usage events, error and crash reports, connection diagnostics and agent feedback. Queued telemetry is dropped.",
-  "2e68ae05b0c7a9b3": "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides repository and custom model names.",
-  "ff10758c8275086f": "Full adds custom model names, error and performance reports, and Git remote names like github.com/acme/app, even for private repositories.",
+  "5a417145f01efae8": "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides custom model names.",
+  "574ae874f294afbc": "Full adds custom model names, error and crash reports, performance timings, tool call counts and the names of settings you changed.",
   "12b34c0409ab73fb": "Telemetry is off on this device. Check each computer’s level in Settings.",
   "ba54954593729784": [
     "By default, T3 Code sends usage events with hashed IDs and connection diagnostics. See the",

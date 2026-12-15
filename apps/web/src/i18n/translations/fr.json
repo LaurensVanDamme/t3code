@@ -23695,8 +23695,8 @@
   "6cb68f069d92ec24": "Télémétrie",
   "5d54f2709400fd46": "confidentialité analytique données d’utilisation suivi désactivation diagnostics rapports de plantage désactivée minimale complète",
   "ab28de04b2e46e06": "Arrête les événements d’utilisation, les rapports d’erreur et de plantage, les diagnostics de connexion et les retours des agents. La télémétrie en attente est supprimée.",
-  "2e68ae05b0c7a9b3": "Envoie des événements d’utilisation avec des identifiants hachés, les fournisseurs, les modèles du catalogue et le nombre de jetons, ainsi que des diagnostics de connexion. Masque les noms des dépôts et des modèles personnalisés.",
-  "ff10758c8275086f": "Le niveau Complet ajoute les noms des modèles personnalisés, les rapports d’erreur et de performance et les noms des dépôts Git distants comme github.com/acme/app, même pour les dépôts privés.",
+  "5a417145f01efae8": "Envoie des événements d’utilisation avec des identifiants hachés, les fournisseurs, les modèles du catalogue et le nombre de jetons, ainsi que des diagnostics de connexion. Masque les noms des modèles personnalisés.",
+  "574ae874f294afbc": "Le niveau Complet ajoute les noms des modèles personnalisés, les rapports d’erreur et de plantage, les mesures de performance, le nombre d’appels d’outils et les noms des réglages que vous avez modifiés.",
   "12b34c0409ab73fb": "La télémétrie est désactivée sur cet appareil. Vérifiez le niveau de chaque ordinateur dans les réglages.",
   "ba54954593729784": [
     "Par défaut, T3 Code envoie des événements d’utilisation avec des identifiants hachés et des diagnostics de connexion. Consultez la",

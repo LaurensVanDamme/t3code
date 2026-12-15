@@ -14337,8 +14337,8 @@
   "5f3039a039b10d25": ["„Vollständig“ gilt sofort für ", ["names"], "."],
   "e2b6688bb2fd43bb": "Theos öffentlicher Datenexport",
   "ab28de04b2e46e06": "Stoppt Nutzungsereignisse, Fehler- und Absturzberichte, Verbindungsdiagnosen und Agentenfeedback. Ausstehende Telemetriedaten werden verworfen.",
-  "2e68ae05b0c7a9b3": "Sendet Nutzungsereignisse mit gehashten IDs, Anbietern, Katalogmodellen und Tokenzahlen sowie Verbindungsdiagnosen. Namen von Repositorys und eigenen Modellen bleiben verborgen.",
-  "ff10758c8275086f": "„Vollständig“ sendet zusätzlich Namen eigener Modelle, Fehler- und Leistungsberichte sowie Git-Remote-Namen wie github.com/acme/app, auch bei privaten Repositorys.",
+  "5a417145f01efae8": "Sendet Nutzungsereignisse mit gehashten IDs, Anbietern, Katalogmodellen und Tokenzahlen sowie Verbindungsdiagnosen. Namen eigener Modelle bleiben verborgen.",
+  "574ae874f294afbc": "„Vollständig“ sendet zusätzlich Namen eigener Modelle, Fehler- und Absturzberichte, Leistungsmessungen, die Anzahl der Tool-Aufrufe und die Namen geänderter Einstellungen.",
   "23ab04030ff1775e": "Standardmäßig sendet T3 Code Nutzungsereignisse mit gehashten IDs, Absturzberichte und Verbindungsdiagnosen. Wähle die Stufe unter Einstellungen > Über T3 Code > Diagnose.",
   "354250bda04bf4d3": "Dieses Telefon sendet auch Absturzberichte."
 }

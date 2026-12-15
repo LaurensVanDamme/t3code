@@ -25276,8 +25276,8 @@
   "6cb68f069d92ec24": "Telemetria",
   "5d54f2709400fd46": "prywatność analityka dane o użyciu śledzenie rezygnacja diagnostyka raporty o awariach wyłączona minimalna pełna",
   "ab28de04b2e46e06": "Zatrzymuje wysyłanie zdarzeń użycia, raportów o błędach i awariach, diagnostyki połączeń i opinii agentów. Usuwa oczekujące dane telemetryczne.",
-  "2e68ae05b0c7a9b3": "Wysyła zdarzenia użycia ze skrótami identyfikatorów, dostawcami, modelami z katalogu i liczbą tokenów oraz diagnostykę połączeń. Ukrywa nazwy repozytoriów i modeli niestandardowych.",
-  "ff10758c8275086f": "Pełna telemetria obejmuje też nazwy modeli niestandardowych, raporty o błędach i wydajności oraz nazwy zdalnych repozytoriów Git, np. github.com/acme/app, również prywatnych.",
+  "5a417145f01efae8": "Wysyła zdarzenia użycia ze skrótami identyfikatorów, dostawcami, modelami z katalogu i liczbą tokenów oraz diagnostykę połączeń. Ukrywa nazwy modeli niestandardowych.",
+  "574ae874f294afbc": "Pełna telemetria obejmuje też nazwy modeli niestandardowych, raporty o błędach i awariach, pomiary wydajności, liczbę wywołań narzędzi oraz nazwy zmienionych ustawień.",
   "12b34c0409ab73fb": "Telemetria jest wyłączona na tym urządzeniu. Sprawdź poziom na każdym komputerze w ustawieniach.",
   "ba54954593729784": [
     "Domyślnie T3 Code wysyła zdarzenia użycia ze skrótami identyfikatorów i diagnostykę połączeń. Zobacz",

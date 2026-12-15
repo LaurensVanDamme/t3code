@@ -7,7 +7,7 @@ Change the level in **Settings → General → Privacy & telemetry** (web and de
 ## Levels
 
 - **Minimal** sends [individual usage events](#what-minimal-sends) with hashed IDs. [T3 Connect diagnostics and mobile crash reports](#separate-diagnostics) are also on.
-- **Full** adds [custom model names, Git remote names and more diagnostics](#what-full-adds). This can [identify private repositories](#what-full-can-reveal). Full takes effect as soon as you select it.
+- **Full** adds [custom model names and more diagnostics](#what-full-adds), such as crash and performance reports. A custom model name [can reveal a private deployment](#what-full-can-reveal). Full takes effect as soon as you select it.
 - [**Off**](#turning-telemetry-off) stops usage events, error and crash reports, connection diagnostics and agent feedback delivery. T3 Code sends no event when you turn telemetry off.
 
 ### What Minimal sends
@@ -18,15 +18,16 @@ Change the level in **Settings → General → Privacy & telemetry** (web and de
 - **Tools and features:** names of T3 tools that agents call, their outcome and error code, delegated task results, some feature names, and the outcome of ChatGPT sign-in and account transfer.
 - **Links:** hashed IDs that link an install to its devices and T3 Connect account. See [Identifiers](#identifiers).
 
-Each event has its own ID and timestamp. Minimal omits repository and custom model names. A model outside the bundled catalog and vendor lists appears as `custom:<driver>`, for example `custom:codex`. Mobile crash reporting is separate from the error reports that Full adds.
+Each event has its own ID and timestamp. Minimal omits custom model names. No level sends repository names. A model outside the bundled catalog and vendor lists appears as `custom:<driver>`, for example `custom:codex`. Mobile crash reporting is separate from the error reports that Full adds.
 
 ### What Full adds
 
-- Git remote names, as `host/owner/repo`.
 - Custom model names, after filtering.
 - Provider sign-in type, ACP agent names, the number of provider instances, and the provider drivers you enabled.
-- Names of settings you changed from their default, never their values.
-- Time to first output, and event-loop stall signals with memory use.
+- Names of settings you changed from their default, never their values. This includes the Labs features you turned on.
+- How many tool calls of each kind a turn made: commands, file changes, file searches, web searches, subagents, and other tools. Never a tool name, a command, or a file path.
+- Time to first output, how long the database took to open at startup, and event-loop stall signals with memory use.
+- A count each time a provider process stops by itself during a turn, with the provider name.
 - Automatic error reports: the error class or failure code, up to 8 T3 Code source file names with line numbers, a fingerprint, and a repeat count. Reports about a provider run add the provider and model. Reports never include the error message or the full stack.
 
 ## Identifiers
@@ -39,8 +40,6 @@ Usage events use pseudonymous IDs.
 These IDs let us estimate how many people use T3 Code across devices. They link usage events from one install over time. T3 Code does not use your Claude, OpenAI, or other provider account to identify you.
 
 ## What Full can reveal
-
-A Git remote name has the form `host/owner/repo`, for example `github.com/acme/payroll-service`. T3 Code does not send local paths, `file://` remotes, or SSH login strings. A remote name can still reveal a private repository, your username or employer, or a client or project name that is not public.
 
 A custom model name can reveal a private deployment, an internal proxy, or a company name. T3 Code filters out URLs, spaces, unusual characters and common token and email patterns. When it recognizes a local model path, it keeps only the file name. Filtering cannot catch every sensitive value. Treat the name as sent.
 

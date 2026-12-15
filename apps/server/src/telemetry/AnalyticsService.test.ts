@@ -108,7 +108,8 @@ const TURN = {
   provider: "codex",
   model: "custom:codex",
   rawModel: "acme-internal-model",
-  repo: "github.com/acme/payroll",
+  commandExecutionCount: 3,
+  repo: "never listed, so never sent",
   prompt: "never listed, so never sent",
 };
 
@@ -205,8 +206,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.equal(unsafeName?.properties.errorTag, "Error");
       assert.deepInclude(turn?.properties, {
         rawModel: "acme-internal-model",
-        repo: "github.com/acme/payroll",
+        commandExecutionCount: 3,
       });
+      assert.isUndefined(turn?.properties.repo);
       assert.isUndefined(turn?.properties.prompt);
       assert.deepEqual(
         { ...error?.properties, fingerprint: undefined },

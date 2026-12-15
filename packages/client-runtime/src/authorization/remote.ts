@@ -94,6 +94,10 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   if (connectionMethod) {
     url.searchParams.set("connectionMethod", connectionMethod);
   }
+  const labs = analytics.labs?.() ?? [];
+  if (labs.length > 0) {
+    url.searchParams.set("clientLabs", labs.join(","));
+  }
   if (Option.isSome(account)) {
     url.searchParams.set("clientOwner", hashTelemetryId(account.value.accountId));
   }

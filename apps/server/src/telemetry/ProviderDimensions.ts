@@ -1,7 +1,6 @@
 import type {
   ModelSelection,
   OrchestrationV2ThreadShell,
-  RepositoryIdentity,
   ServerProvider,
 } from "@t3tools/contracts";
 import { scrubModelId } from "@t3tools/shared/telemetryScrub";
@@ -80,26 +79,6 @@ export function acpAgentId(provider: ServerProvider | undefined): string | undef
   if (provider?.driver !== "acpRegistry") return undefined;
   const id = provider.continuation?.groupKey.replace(/^acpRegistry:/u, "").trim();
   return id === undefined || id === "" || id.startsWith("instance:") ? undefined : id;
-}
-
-// `host/owner/repo`: a dotted host and at least two path segments, so no local path, login,
-// port, or URL fits.
-const REMOTE_REPOSITORY =
-  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:\/[A-Za-z0-9._-]+){2,}$/iu;
-
-/**
- * A project's Git remote as `host/owner/repo`, sent at Full only. A repository without a remote
- * of that shape sends nothing, so local paths and folder names never leave.
- */
-export function repositoryProperties(identity: RepositoryIdentity | null | undefined): {
-  readonly repo?: string;
-  readonly repoHostKind?: string;
-} {
-  const key = identity?.origin?.canonicalKey ?? identity?.canonicalKey;
-  if (key === undefined || key.length > 200 || key.includes("..") || !REMOTE_REPOSITORY.test(key)) {
-    return {};
-  }
-  return { repo: key, repoHostKind: identity?.provider ?? "other" };
 }
 
 function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {

@@ -10,7 +10,6 @@ import type {
   OrchestrationV2CreationSource,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RunAttempt,
-  ProjectId,
   ProviderInteractionMode,
   RunId,
   RuntimeMode,
@@ -20,18 +19,17 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
+import { PROVIDER_PROCESS_EXIT_CODES } from "@t3tools/provider-core/server/failure";
 import { scrubModelId } from "@t3tools/shared/telemetryScrub";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
-import { acpAgentId, modelLabel, repositoryProperties } from "./ProviderDimensions.ts";
+import type { ToolCountField } from "./eventProjection.ts";
+import { acpAgentId, modelLabel } from "./ProviderDimensions.ts";
 
 // Bump when a field changes meaning, so reports can split old and new rows.
 const REPORT_VERSION = 2;
@@ -56,8 +54,6 @@ export type ProviderTurnSegment =
 
 export interface ProviderTurnAnalyticsContext {
   readonly runId?: RunId;
-  /** Looks up the Git remote that Full telemetry reports. */
-  readonly projectId?: ProjectId;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
@@ -72,6 +68,8 @@ export interface ProviderTurnReport {
   readonly context?: ProviderTurnAnalyticsContext;
   /** Time to the turn's first output of any kind: reasoning, a plan or text. */
   readonly ttftMs?: number;
+  /** Tool calls the turn made, by kind. Full only: `eventProjection.ts` drops them at Minimal. */
+  readonly toolCounts?: Readonly<Partial<Record<ToolCountField, number>>>;
 }
 
 export interface RunSettledReport {
@@ -82,6 +80,8 @@ export interface RunSettledReport {
   readonly childrenRunning: boolean;
   /** The closed failure class of a failed run. */
   readonly failureClass?: string;
+  /** Read only to tell a provider process exit apart. Never sent. */
+  readonly failureCode?: string | null;
 }
 
 type Properties = Readonly<Record<string, unknown>>;
@@ -213,6 +213,7 @@ export function providerTurnProperties(
     segment: context?.segment,
     childKind: childKind(context),
     ttftMs: report.ttftMs,
+    ...report.toolCounts,
     durationMs:
       providerTurn.startedAt && providerTurn.completedAt
         ? Math.max(
@@ -421,34 +422,6 @@ export class ProviderTurnAnalytics extends Context.Reference<{
   }),
 }) {}
 
-/** Read only the cached Git remote for Full. Dispatch and provider reports use the same lookup. */
-export const makeRepositoryProperties = Effect.fn("Analytics.makeRepositoryProperties")(
-  function* () {
-    const analytics = yield* AnalyticsService.AnalyticsService;
-    const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
-    const enrichment = yield* Effect.serviceOption(
-      ProjectEnrichmentService.ProjectEnrichmentService,
-    );
-    return Effect.fn("Analytics.repositoryProperties")(function* (
-      projectId: ProjectId | null | undefined,
-    ) {
-      if (
-        projectId == null ||
-        Option.isNone(projectStore) ||
-        Option.isNone(enrichment) ||
-        (yield* analytics.status).effectiveTier !== "full"
-      )
-        return {};
-      const project = yield* projectStore.value
-        .getShell(projectId)
-        .pipe(Effect.orElseSucceed(() => Option.none()));
-      if (Option.isNone(project)) return {};
-      const cached = yield* enrichment.value.peek(project.value.workspaceRoot);
-      return repositoryProperties(cached.repositoryIdentity);
-    });
-  },
-);
-
 export const layer = Layer.effect(
   ProviderTurnAnalytics,
   Effect.gen(function* () {
@@ -461,7 +434,6 @@ export const layer = Layer.effect(
         (driver, model) =>
           modelLabel(providers, driver, model),
     );
-    const repositoryPropsFor = yield* makeRepositoryProperties();
     const fullProperties = Effect.fn("ProviderTurnAnalytics.fullProperties")(function* (
       context: ProviderTurnAnalyticsContext | undefined,
     ) {
@@ -472,7 +444,6 @@ export const layer = Layer.effect(
       return defined({
         providerAuthKind: provider?.auth.type,
         acpAgentId: acpAgentId(provider),
-        ...(yield* repositoryPropsFor(context.projectId)),
       });
     });
     return {
@@ -495,6 +466,9 @@ export const layer = Layer.effect(
           ...(yield* fullProperties(context)),
         });
         if (report.status === "failed") {
+          if (PROVIDER_PROCESS_EXIT_CODES.has(report.failureCode ?? "")) {
+            yield* analytics.record("provider.session.crashed", { provider: driver });
+          }
           yield* analytics.recordError({
             runtime: "server",
             source: "provider.run",

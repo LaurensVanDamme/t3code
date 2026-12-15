@@ -34,6 +34,7 @@ import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
 } from "../telemetry/ProviderUsageAnalytics.ts";
+import { TOOL_COUNT_FIELDS, type ToolCountField } from "../telemetry/eventProjection.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -285,6 +286,8 @@ export const layer: Layer.Layer<
     const completedTurnAnalytics = new Set<string>();
     // When each open provider turn first produced reasoning, a plan or text, for `ttftMs`.
     const firstOutputAt = new Map<string, number>();
+    // The tool call items each open provider turn made, by item id, for the Full tool counts.
+    const toolItems = new Map<string, Map<string, ToolCountField>>();
 
     const makeDomainEvent =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -750,6 +753,15 @@ export const layer: Layer.Layer<
                   firstOutputAt.delete(firstOutputAt.keys().next().value!);
                 }
               }
+              if (providerTurnId != null && Object.hasOwn(TOOL_COUNT_FIELDS, type)) {
+                const items = toolItems.get(outputKey) ?? new Map<string, ToolCountField>();
+                items.set(
+                  input.event.turnItem.id,
+                  TOOL_COUNT_FIELDS[type as keyof typeof TOOL_COUNT_FIELDS],
+                );
+                toolItems.set(outputKey, items);
+                if (toolItems.size > 4096) toolItems.delete(toolItems.keys().next().value!);
+              }
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
@@ -1091,9 +1103,15 @@ export const layer: Layer.Layer<
                   }
                   const outputAt = firstOutputAt.get(key);
                   firstOutputAt.delete(key);
+                  const toolCounts: Partial<Record<ToolCountField, number>> = {};
+                  for (const field of toolItems.get(key)?.values() ?? []) {
+                    toolCounts[field] = (toolCounts[field] ?? 0) + 1;
+                  }
+                  toolItems.delete(key);
                   yield* analytics.turnCompleted({
                     driver: input.event.driver,
                     providerTurn,
+                    toolCounts,
                     ...(outputAt === undefined || providerTurn.startedAt === null
                       ? {}
                       : {

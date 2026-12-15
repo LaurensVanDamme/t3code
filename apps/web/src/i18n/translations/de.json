@@ -23658,8 +23658,8 @@
   "6cb68f069d92ec24": "Telemetrie",
   "5d54f2709400fd46": "datenschutz analyse nutzungsdaten tracking abmelden opt out diagnose absturzberichte aus minimal vollständig",
   "ab28de04b2e46e06": "Stoppt Nutzungsereignisse, Fehler- und Absturzberichte, Verbindungsdiagnosen und Agentenfeedback. Ausstehende Telemetriedaten werden verworfen.",
-  "2e68ae05b0c7a9b3": "Sendet Nutzungsereignisse mit gehashten IDs, Anbietern, Katalogmodellen und Tokenzahlen sowie Verbindungsdiagnosen. Namen von Repositorys und eigenen Modellen bleiben verborgen.",
-  "ff10758c8275086f": "„Vollständig“ sendet zusätzlich Namen eigener Modelle, Fehler- und Leistungsberichte sowie Git-Remote-Namen wie github.com/acme/app, auch bei privaten Repositorys.",
+  "5a417145f01efae8": "Sendet Nutzungsereignisse mit gehashten IDs, Anbietern, Katalogmodellen und Tokenzahlen sowie Verbindungsdiagnosen. Namen eigener Modelle bleiben verborgen.",
+  "574ae874f294afbc": "„Vollständig“ sendet zusätzlich Namen eigener Modelle, Fehler- und Absturzberichte, Leistungsmessungen, die Anzahl der Tool-Aufrufe und die Namen geänderter Einstellungen.",
   "12b34c0409ab73fb": "Die Telemetrie ist auf diesem Gerät aus. Prüfe die Stufe jedes Computers in den Einstellungen.",
   "ba54954593729784": [
     "Standardmäßig sendet T3 Code Nutzungsereignisse mit gehashten IDs und Verbindungsdiagnosen. Siehe die",

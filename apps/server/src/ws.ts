@@ -59,6 +59,7 @@ import {
   ClientConnectionMethod,
   ClientDeviceType,
   ClientOs,
+  CLIENT_LABS_SETTING_KEYS,
   ClientSurface,
   ClientWebDeployment,
   type DiscoveredLocalServerList,
@@ -308,7 +309,6 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
-import { makeRepositoryProperties } from "./telemetry/ProviderUsageAnalytics.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -1384,6 +1384,7 @@ function toAuthAccessStreamEvent(
 }
 
 const isClientSurface = Schema.is(ClientSurface);
+const isClientLabsSettingKey = Schema.is(Schema.Literals(CLIENT_LABS_SETTING_KEYS));
 const isClientConnectionMethod = Schema.is(ClientConnectionMethod);
 const isClientDeviceType = Schema.is(ClientDeviceType);
 const isClientOs = Schema.is(ClientOs);
@@ -1428,6 +1429,10 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
   const webDeployment = url.value.searchParams.get("clientWebDeployment");
   const browser = url.value.searchParams.get("clientBrowser")?.trim() ?? "";
   const connectionMethod = url.value.searchParams.get("connectionMethod");
+  // Sent by a client at Full only. Names from the closed list, never a value.
+  const clientLabs = (url.value.searchParams.get("clientLabs") ?? "")
+    .split(",")
+    .filter(isClientLabsSettingKey);
   const rawOsMajorVersion = url.value.searchParams.get("clientOsMajorVersion") ?? "";
   const osMajorVersion = Number(rawOsMajorVersion);
   const deviceModel = url.value.searchParams.get("clientDeviceModel")?.trim() ?? "";
@@ -1456,6 +1461,7 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
     ...(hasOsMajorVersion ? { osMajorVersion, clientOsMajorVersion: osMajorVersion } : {}),
     ...(hasDeviceModel ? { deviceModel, clientDeviceModel: deviceModel } : {}),
     ...(isClientConnectionMethod(connectionMethod) ? { connectionMethod } : {}),
+    ...(clientLabs.length > 0 ? { clientLabs } : {}),
   };
 }
 
@@ -3183,26 +3189,12 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
-      const repositoryPropsFor = yield* makeRepositoryProperties();
-      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-      // Looking up the project reads the thread projection, so skip it outside Full.
-      const repositoryPropsForThread = Effect.fnUntraced(function* (threadId: ThreadId) {
-        if ((yield* analytics.status).effectiveTier !== "full") return {};
-        const shell = yield* threadManagement
-          .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
-        return yield* repositoryPropsFor(shell?.projectId);
-      });
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
           [
             command.type === "message.dispatch"
-              ? repositoryPropsForThread(command.threadId).pipe(
-                  Effect.flatMap((repository) =>
-                    analytics.record("client.turn.requested", { ...originProps, ...repository }),
-                  ),
-                )
+              ? analytics.record("client.turn.requested", originProps)
               : Effect.void,
             usage === undefined
               ? Effect.void
@@ -3401,7 +3393,6 @@ const layerWsRpc = (
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
-        const repositoryPropsFor = yield* makeRepositoryProperties();
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -3847,24 +3838,19 @@ const layerWsRpc = (
                     Effect.tap((result) =>
                       result.resumed
                         ? Effect.void
-                        : repositoryPropsFor(input.projectId).pipe(
-                            Effect.map((repository) => ({ ...originProps, ...repository })),
-                            Effect.flatMap((props) =>
-                              analytics
-                                .record("client.thread.started", {
-                                  ...props,
-                                  workspaceStrategy: input.workspaceStrategy.type,
-                                })
-                                .pipe(
-                                  Effect.andThen(
-                                    input.initialMessage === undefined
-                                      ? Effect.void
-                                      : analytics.record("client.turn.requested", props),
-                                  ),
-                                ),
+                        : analytics
+                            .record("client.thread.started", {
+                              ...originProps,
+                              workspaceStrategy: input.workspaceStrategy.type,
+                            })
+                            .pipe(
+                              Effect.andThen(
+                                input.initialMessage === undefined
+                                  ? Effect.void
+                                  : analytics.record("client.turn.requested", originProps),
+                              ),
+                              Effect.ignore,
                             ),
-                            Effect.ignore,
-                          ),
                     ),
                     Effect.map((result) => ({
                       ...result,

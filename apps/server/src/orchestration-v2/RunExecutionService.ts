@@ -1202,7 +1202,12 @@ export const layer: Layer.Layer<
           status: input.terminal.status,
           completedAt,
           childrenRunning: hasOpenSubagentProjection && cascadedSubagentEvents.length === 0,
-          ...(input.terminal.failure == null ? {} : { failureClass: input.terminal.failure.class }),
+          ...(input.terminal.failure == null
+            ? {}
+            : {
+                failureClass: input.terminal.failure.class,
+                failureCode: input.terminal.failure.code,
+              }),
         });
         yield* input.refreshAfterTurn;
         return true;
@@ -1348,7 +1353,6 @@ export const layer: Layer.Layer<
         let firstRootProviderTurnId: ProviderTurnId | undefined;
         const analyticsContext = {
           runId: input.run.id,
-          projectId: input.appThread.projectId,
           modelSelection: input.modelSelection,
           runtimeMode: input.runtimePolicy.runtimeMode,
           interactionMode: input.runtimePolicy.interactionMode,

@@ -86,15 +86,15 @@ const sections = [
               default level, Minimal, it sends us pseudonymous usage events. Examples include which
               provider and catalog model a turn used, whether it succeeded, its duration and token
               counts, tool and feature usage, your app version and operating system. Events include
-              a timestamp and an event ID. Minimal omits repository names and replaces custom model
-              names with a label such as “custom:codex”. Events are linked to a hashed random install
+              a timestamp and an event ID. Minimal replaces custom model names with a label
+              such as “custom:codex”. Events are linked to a hashed random install
               ID, hashed random IDs of the devices that connect to it, and, when you are signed in to
               T3 Connect, a hashed account ID. If you choose Full, T3 Code also sends custom model
-              names, the names of your Git remotes (host, owner, and repository), the names of
-              settings that differ from their defaults, performance signals, and error reports with
-              an error type and T3 Code source locations but no error message. A Git remote name can
-              reveal a private repository, employer, or client. Usage events do not include prompts,
-              responses or file contents. Our ingest service sees your IP address to limit abuse.
+              names, the names of settings that differ from their defaults, how many tool calls of
+              each kind a turn made, performance signals, a count of provider processes that stop
+              during a turn, and error reports with an error type and T3 Code source locations but
+              no error message. Usage events do not include repository names, prompts, responses or
+              file contents. Our ingest service sees your IP address to limit abuse.
               It does not store your IP address, location or user agent with usage events from the
               new endpoint. We use usage data to improve T3 Code. See “Product Usage Data” under
               Your Choices below.

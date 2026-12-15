@@ -14157,8 +14157,8 @@
   "5f3039a039b10d25": ["Fullständig börjar gälla direkt på ", ["names"], "."],
   "e2b6688bb2fd43bb": "Theos offentliga export",
   "ab28de04b2e46e06": "Stoppar användningshändelser, fel- och kraschrapporter, anslutningsdiagnostik och agentfeedback. Telemetri i kön tas bort.",
-  "2e68ae05b0c7a9b3": "Skickar användningshändelser med hashade ID:n, leverantörer, katalogmodeller och antal token samt anslutningsdiagnostik. Döljer namn på kodförråd och egna modeller.",
-  "ff10758c8275086f": "Fullständig skickar även namn på egna modeller, fel- och prestandarapporter och namn på Git-fjärrarkiv som github.com/acme/app, även för privata arkiv.",
+  "5a417145f01efae8": "Skickar användningshändelser med hashade ID:n, leverantörer, katalogmodeller och antal token samt anslutningsdiagnostik. Döljer namn på egna modeller.",
+  "574ae874f294afbc": "Fullständig skickar även namn på egna modeller, fel- och kraschrapporter, prestandamätningar, antal verktygsanrop och namnen på inställningar som du har ändrat.",
   "23ab04030ff1775e": "Som standard skickar T3 Code användningshändelser med hashade ID:n, kraschrapporter och anslutningsdiagnostik. Välj nivå under Inställningar > Om T3 Code > Diagnostik.",
   "354250bda04bf4d3": "Den här telefonen skickar även kraschrapporter."
 }

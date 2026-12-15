@@ -35,10 +35,10 @@ export const TIER_DESCRIPTIONS = {
     "Stops usage events, error and crash reports, connection diagnostics and agent feedback. Queued telemetry is dropped.",
   ),
   minimal: msg(
-    "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides repository and custom model names.",
+    "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides custom model names.",
   ),
   full: msg(
-    "Full adds custom model names, error and performance reports, and Git remote names like github.com/acme/app, even for private repositories.",
+    "Full adds custom model names, error and crash reports, performance timings, tool call counts and the names of settings you changed.",
   ),
 } satisfies Record<TelemetryTier, string>;
 
@@ -108,10 +108,10 @@ export const TELEMETRY_EXAMPLES = {
           provider: "codex",
           model: "custom:codex",
           rawModel: "acme-proxy/gpt-internal",
-          repo: "github.com/acme/payroll-service",
-          repoHostKind: "github",
           providerAuthKind: "apiKey",
           ttftMs: 1840,
+          commandExecutionCount: 12,
+          fileChangeCount: 4,
           effort: "high",
           runtimeMode: "full-access",
           terminalStatus: "completed",

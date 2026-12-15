@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -124,6 +125,7 @@ const withService = <A, E>(
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
     /** Paths the service deleted, in order. */
     readonly removed: Queue.Dequeue<string>;
+    readonly threads: ThreadManagementService.ThreadManagementService["Service"];
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
@@ -433,7 +435,8 @@ const withService = <A, E>(
         Effect.map((entries) => entries.map(([name]) => name)),
         Effect.orDie,
       );
-      return yield* body({ service, storedValues, storedNames, dispatched, removed });
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      return yield* body({ service, storedValues, storedNames, dispatched, removed, threads });
     }).pipe(Effect.provide(layerAll));
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -713,6 +716,23 @@ it.effect("a file request moves its value to an owner-only file until its run's 
       },
     );
     assert.deepEqual(yield* fs.readDirectory(runtimeDir), []);
+
+    // Deleting the thread fails the wait on its run; the file goes all the same.
+    yield* withService(
+      ({ service, threads, removed }) =>
+        Effect.gen(function* () {
+          yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "pw" } });
+          const file = singleFile(yield* service.saveToFile({ threadId, turnItemId }));
+          yield* threads.dispatch({
+            type: "thread.delete",
+            commandId: CommandId.make("delete-thread"),
+            threadId,
+          });
+          yield* untilRemoved(removed, file);
+          assert.isFalse(yield* fs.exists(file));
+        }),
+      { delivery: "file", runtimeDir },
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -720,8 +740,10 @@ it.effect("a fields request keeps each value apart and delivers one file per fie
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    const waits = yield* Queue.unbounded<ThreadManagementService.ThreadManagementWaitInput>();
+    const runWorkEnded = yield* Deferred.make<void>();
     yield* withService(
-      ({ service, storedValues, dispatched }) =>
+      ({ service, storedValues, dispatched, removed }) =>
         Effect.gen(function* () {
           const answer = (values: Record<string, string>) =>
             service.answer({ threadId, turnItemId, answer: { type: "save", values } });
@@ -755,10 +777,16 @@ it.effect("a fields request keeps each value apart and delivers one file per fie
           assert.equal(yield* fs.readFileString(files.email ?? ""), "qa@acme.dev");
           assert.equal(yield* fs.readFileString(files.password ?? ""), "hunter2");
           assert.deepEqual(yield* storedValues, []);
+          // One wait on the run deletes all of its files.
+          yield* Deferred.succeed(runWorkEnded, undefined);
+          yield* untilRemoved(removed, files.email ?? "");
+          yield* untilRemoved(removed, files.password ?? "");
+          assert.equal(yield* Queue.size(waits), 1);
         }),
       {
         delivery: "file",
         directory,
+        waitForThread: stubRunWork(waits, Deferred.await(runWorkEnded)),
         failedRecords: 1,
         fields: [
           { name: "email", label: "Email" },
@@ -875,6 +903,11 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
     // A server that crashed left this behind; the next one deletes it as it starts.
     yield* fs.makeDirectory(path.dirname(file));
     yield* fs.writeFileString(file, pasted);
+    // A dev server on a copy of these secrets is not that server and leaves it alone.
+    const copy = path.join(yield* fs.makeTempDirectoryScoped({ prefix: "secret-copy-test-" }), "s");
+    yield* fs.copy(directory, copy);
+    yield* withService(() => Effect.void, { directory: copy, runtimeDir });
+    assert.isTrue(yield* fs.exists(file));
     yield* withService(() => Effect.void, { directory, runtimeDir });
     assert.isFalse(yield* fs.exists(file));
   }).pipe(Effect.provide(NodeServices.layer)),

@@ -24,4 +24,6 @@ Credential fields in Settings (provider env vars, source control tokens, usage k
 When an agent calls `request_secret`, T3 Code displays a private card in the thread (web, desktop, and mobile) instead of asking you to paste into chat.
 
 - Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
-- Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the agent's commands can read the value. It is written to a private temporary file outside T3 Code's data folder, so backups skip it, and deleted when the agent's turn and any tasks it started end (after 24 hours at most).
+- Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the agent's commands can read the value.
+- A value for shell commands is written to a private file in a temporary folder, never T3 Code's data folder: `$XDG_RUNTIME_DIR` on Linux when it is set, otherwise the system temp folder (`/tmp` on Linux, which may be on disk). Backup tools usually skip these folders.
+- The file is deleted when the agent's turn and any tasks it started end, when the thread is deleted, or when T3 Code stops. A running T3 Code never keeps it past 24 hours, and after a crash T3 Code deletes it the next time it starts. An agent that needs the value in a later turn asks again.

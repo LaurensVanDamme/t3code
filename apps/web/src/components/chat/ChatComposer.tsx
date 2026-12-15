@@ -2442,6 +2442,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPromptChange(...args);
   });
   const showVoiceConversation = voiceConversationAvailable || voiceConversation.on;
+  const endVoiceConversationByCommand = useStableCallback(() => {
+    voiceConversation.stop();
+    // The transcript reaches the editor after the dictation settles, so it is cleared on the next frame.
+    window.requestAnimationFrame(() => {
+      const { value } = readComposerSnapshot();
+      if (!isVoiceStopCommand(value)) return;
+      applyPromptReplacementStable(0, value.length, "", {
+        expectedText: value,
+        focusEditorAfterReplace: false,
+      });
+    });
+  });
   // A voice conversation's listen window records like dictation, but typing must still reach the
   // editor so it can take over from the microphone.
   const editorFrozenByDictation = speechInput.freezesEditor && !voiceConversation.captureOpen;
@@ -2792,15 +2804,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
-    // A spoken stop command ends voice conversation instead of being sent.
-    if (options?.afterDictation && voiceConversation.on) {
-      const transcript = readComposerSnapshot().value;
-      if (isVoiceStopCommand(transcript)) {
-        applyPromptReplacementStable(0, transcript.length, "", { expectedText: transcript });
-        voiceConversation.stop();
-        return false;
-      }
-    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -2819,6 +2822,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
       const capturedSubmissionTarget = submissionTarget;
       submitAfterDictation((transcribedText) => {
+        // A spoken stop command ends voice conversation instead of being sent.
+        if (voiceConversation.on && isVoiceStopCommand(transcribedText)) {
+          endVoiceConversationByCommand();
+          return;
+        }
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {

@@ -1,8 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -10,6 +8,7 @@ import * as Schema from "effect/Schema";
 
 import { CodexSettings } from "@t3tools/contracts";
 import {
+  CodexShadowHomeEntryConflictError,
   CodexShadowHomeFileSystemError,
   CodexShadowHomePathConflictError,
   materializeCodexShadowHome,
@@ -285,7 +284,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
     );
 
     it.effect.skipIf(!symlinksSupported)(
-      "finishes replacing a SQLite family when setup is interrupted mid-move",
+      "stops setup when an entry it moved aside cannot be put back",
       () =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
@@ -293,70 +292,25 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           const sharedHome = yield* makeTempDir("t3code-codex-shared-");
           const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
           const shadowHome = path.join(shadowRoot, "shadow");
-          for (const home of [sharedHome, shadowHome]) {
-            yield* writeTextFile(path.join(home, "queue_1.sqlite"), "db");
-            yield* writeTextFile(path.join(home, "queue_1.sqlite-wal"), "wal");
-          }
-          const baseRenameStarted = yield* Deferred.make<void>();
-          const releaseBaseRename = yield* Deferred.make<void>();
-          // The WAL has already moved when the base rename blocks.
-          const blockingFileSystem = FileSystem.FileSystem.of({
-            ...fileSystem,
-            rename: (fromPath, toPath) =>
-              fromPath === path.join(shadowHome, "queue_1.sqlite")
-                ? Deferred.succeed(baseRenameStarted, undefined).pipe(
-                    Effect.andThen(Deferred.await(releaseBaseRename)),
-                    Effect.andThen(fileSystem.rename(fromPath, toPath)),
-                  )
-                : fileSystem.rename(fromPath, toPath),
-          });
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
-          );
-
-          const setup = yield* materializeCodexShadowHome(layout).pipe(
-            Effect.provideService(FileSystem.FileSystem, blockingFileSystem),
-            Effect.forkChild,
-          );
-          yield* Deferred.await(baseRenameStarted);
-          setup.interruptUnsafe();
-          yield* Deferred.succeed(releaseBaseRename, undefined);
-          yield* Fiber.await(setup);
-
-          for (const entryName of ["queue_1.sqlite", "queue_1.sqlite-wal"]) {
-            expect(yield* fileSystem.readLink(path.join(shadowHome, entryName))).toBe(
-              path.join(sharedHome, entryName),
-            );
-          }
-        }),
-    );
-
-    it.effect.skipIf(!symlinksSupported)(
-      "fails setup instead of starting Codex on a SQLite family it could not restore",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
-          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
-          const shadowHome = path.join(shadowRoot, "shadow");
-          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite"), "shared db");
-          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite-wal"), "shared wal");
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite"), "shadow db");
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite-wal"), "shadow wal");
-          const failure = PlatformError.systemError({
-            _tag: "PermissionDenied",
-            module: "FileSystem",
-            method: "rename",
-            description: "Forced failure.",
-          });
-          // The base cannot move, and the WAL that already moved cannot come back.
+          yield* writeTextFile(path.join(sharedHome, "session_index.jsonl"), "shared");
+          yield* writeTextFile(path.join(shadowHome, "session_index.jsonl"), "shadow");
+          const failure = (method: string) =>
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method,
+              description: "Forced failure.",
+            });
+          // The link fails after the move, and the moved entry cannot come back.
           const failingFileSystem = FileSystem.FileSystem.of({
             ...fileSystem,
+            symlink: (target, link) =>
+              link === path.join(shadowHome, "session_index.jsonl")
+                ? Effect.fail(failure("symlink"))
+                : fileSystem.symlink(target, link),
             rename: (fromPath, toPath) =>
-              fromPath === path.join(shadowHome, "queue_1.sqlite") ||
               fromPath.includes(CONFLICTS_DIRECTORY)
-                ? Effect.fail(failure)
+                ? Effect.fail(failure("rename"))
                 : fileSystem.rename(fromPath, toPath),
           });
           const layout = yield* resolveCodexHomeLayout(
@@ -371,11 +325,11 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           expect(error).toBeInstanceOf(CodexShadowHomeFileSystemError);
           expect(error).toMatchObject({
             operation: "rename",
-            entryName: "queue_1.sqlite-wal",
-            targetPath: path.join(shadowHome, "queue_1.sqlite-wal"),
+            entryName: "session_index.jsonl",
+            targetPath: path.join(shadowHome, "session_index.jsonl"),
           });
           if (!isCodexShadowHomeFileSystemError(error)) return;
-          expect(yield* fileSystem.readFileString(error.path)).toBe("shadow wal");
+          expect(yield* fileSystem.readFileString(error.path)).toBe("shadow");
         }),
     );
 
@@ -452,60 +406,43 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
     );
 
     it.effect.skipIf(!symlinksSupported)(
-      "moves a conflicting SQLite database aside together with its sidecars",
+      "leaves a real shadow SQLite database or WAL in place and fails setup",
       () =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
-          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
-          const shadowHome = path.join(shadowRoot, "shadow");
-          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite"), "shared db");
-          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite-wal"), "shared wal");
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite"), "shadow db");
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite-wal"), "shadow wal");
-          // The shared home has no -shm, so nothing would link it, but it must not stay behind.
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite-shm"), "shadow shm");
-          // Shadow-only databases have nothing to share and stay where they are.
-          yield* writeTextFile(path.join(shadowHome, "goals_1.sqlite"), "shadow goals");
-          yield* writeTextFile(path.join(shadowHome, "goals_1.sqlite-wal"), "shadow goals wal");
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
-          );
-
-          yield* materializeCodexShadowHome(layout);
-          yield* materializeCodexShadowHome(layout);
-
-          const runs = yield* listConflictRuns(shadowHome);
-          expect(runs).toHaveLength(1);
-          const backup = path.join(shadowHome, CONFLICTS_DIRECTORY, runs[0]!);
-          for (const [entryName, contents] of [
-            ["queue_1.sqlite", "shadow db"],
-            ["queue_1.sqlite-wal", "shadow wal"],
-            ["queue_1.sqlite-shm", "shadow shm"],
-          ] as const) {
-            expect(yield* fileSystem.readFileString(path.join(backup, entryName))).toBe(contents);
-          }
           for (const entryName of ["queue_1.sqlite", "queue_1.sqlite-wal"]) {
-            expect(yield* fileSystem.readLink(path.join(shadowHome, entryName))).toBe(
-              path.join(sharedHome, entryName),
+            const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+            const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+            const shadowHome = path.join(shadowRoot, "shadow");
+            yield* writeTextFile(path.join(sharedHome, entryName), "shared");
+            yield* writeTextFile(path.join(shadowHome, entryName), "shadow");
+            if (entryName !== "queue_1.sqlite") {
+              // The Windows variant: the database is linked, its WAL is the shadow's own.
+              yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite"), "shared db");
+              yield* fileSystem.symlink(
+                path.join(sharedHome, "queue_1.sqlite"),
+                path.join(shadowHome, "queue_1.sqlite"),
+              );
+            }
+            const layout = yield* resolveCodexHomeLayout(
+              decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
             );
+
+            const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
+
+            expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
+            expect(error).toMatchObject({ entryName, linkPath: path.join(shadowHome, entryName) });
+            expect(yield* fileSystem.readFileString(path.join(shadowHome, entryName))).toBe(
+              "shadow",
+            );
+            expect(yield* listConflictRuns(shadowHome)).toEqual([]);
           }
-          expect(yield* fileSystem.exists(path.join(shadowHome, "queue_1.sqlite-shm"))).toBe(false);
-          expect(yield* fileSystem.readFileString(path.join(sharedHome, "queue_1.sqlite"))).toBe(
-            "shared db",
-          );
-          expect(yield* fileSystem.readFileString(path.join(shadowHome, "goals_1.sqlite"))).toBe(
-            "shadow goals",
-          );
-          expect(
-            yield* fileSystem.readFileString(path.join(shadowHome, "goals_1.sqlite-wal")),
-          ).toBe("shadow goals wal");
         }),
     );
 
     it.effect.skipIf(!symlinksSupported)(
-      "restores a conflict group and links the rest when inspecting, moving, or linking fails",
+      "keeps an entry local and links the rest when moving or linking it fails",
       () =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
@@ -514,14 +451,10 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
           const shadowHome = path.join(shadowRoot, "shadow");
           yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
-          for (const entryName of ["queue_1.sqlite", "queue_1.sqlite-wal", "queue_1.sqlite-shm"]) {
-            yield* writeTextFile(path.join(sharedHome, entryName), `shared ${entryName}`);
+          for (const entryName of ["cache.json", "history.jsonl"]) {
+            yield* writeTextFile(path.join(sharedHome, entryName), "shared");
+            yield* writeTextFile(path.join(shadowHome, entryName), "shadow");
           }
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite"), "shadow db");
-          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite-wal"), "shadow wal");
-          yield* writeTextFile(path.join(sharedHome, "cache.json"), "shared");
-          yield* writeTextFile(path.join(shadowHome, "cache.json"), "shadow");
-          yield* writeTextFile(path.join(sharedHome, "logs_2.sqlite"), "shared logs");
           const failure = (method: string) =>
             PlatformError.systemError({
               _tag: "PermissionDenied",
@@ -531,13 +464,9 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             });
           const failingFileSystem = FileSystem.FileSystem.of({
             ...fileSystem,
-            readLink: (linkPath) =>
-              linkPath === path.join(shadowHome, "logs_2.sqlite-shm")
-                ? Effect.fail(failure("readLink"))
-                : fileSystem.readLink(linkPath),
-            // The base fails after its WAL has moved, as a file held open on Windows would.
+            // A file held open on Windows cannot move.
             rename: (fromPath, toPath) =>
-              fromPath === path.join(shadowHome, "queue_1.sqlite")
+              fromPath === path.join(shadowHome, "history.jsonl")
                 ? Effect.fail(failure("rename"))
                 : fileSystem.rename(fromPath, toPath),
             symlink: (target, link) =>
@@ -553,17 +482,11 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             Effect.provideService(FileSystem.FileSystem, failingFileSystem),
           );
 
-          expect(yield* fileSystem.readFileString(path.join(shadowHome, "queue_1.sqlite"))).toBe(
-            "shadow db",
-          );
-          expect(
-            yield* fileSystem.readFileString(path.join(shadowHome, "queue_1.sqlite-wal")),
-          ).toBe("shadow wal");
-          expect(yield* fileSystem.exists(path.join(shadowHome, "queue_1.sqlite-shm"))).toBe(false);
-          expect(yield* fileSystem.readFileString(path.join(shadowHome, "cache.json"))).toBe(
-            "shadow",
-          );
-          expect(yield* fileSystem.exists(path.join(shadowHome, "logs_2.sqlite"))).toBe(false);
+          for (const entryName of ["cache.json", "history.jsonl"]) {
+            expect(yield* fileSystem.readFileString(path.join(shadowHome, entryName))).toBe(
+              "shadow",
+            );
+          }
           expect(yield* fileSystem.readLink(path.join(shadowHome, "config.toml"))).toBe(
             path.join(sharedHome, "config.toml"),
           );

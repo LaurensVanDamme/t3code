@@ -688,6 +688,23 @@ describe("v2 thread shell lists", () => {
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, sideChat] });
     expect(isThreadWorking(registry.get(sideChatShell)!)).toBe(true);
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
+    expect(resolveThreadListStatus(registry.get(parent)!)).toBe("working");
+
+    // Waiting on commands it started is still work, as in the report.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        root,
+        {
+          ...sideChat,
+          status: "completed" as const,
+          activityRunStatus: null,
+          activeRunId: null,
+          pendingBackgroundTasks: [{ taskId: "build", kind: "command" as const, awaited: true }],
+        },
+      ],
+    });
+    expect(isThreadWorking(registry.get(parent)!)).toBe(true);
 
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,

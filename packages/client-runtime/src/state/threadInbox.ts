@@ -14,34 +14,19 @@ type WorkingThreadInput = Pick<
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
-  | "hasWorkingSideChat"
-  | "pendingGuestMessageCount"
   | "interactionMode"
   | "latestRun"
   | "runtime"
-  | "remoteWorking"
+  | "childWorking"
 >;
 
-// A stopped thread that needs its owner stays out of Working even while its side chat runs.
-function heldBySideChat(thread: WorkingThreadInput): boolean {
-  return (
-    thread.hasWorkingSideChat === true &&
-    thread.runtime?.status !== "failed" &&
-    (thread.pendingGuestMessageCount ?? 0) === 0
-  );
-}
-
-export function isThreadWorking(thread: WorkingThreadInput): boolean {
-  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
-  if (thread.pendingSubagentRequest != null) return false;
-  if (thread.remoteWorking) return true;
-  if (
-    !threadRuntimeIsActive(thread.runtime) &&
-    thread.runtime?.status !== "idle" &&
-    !heldBySideChat(thread)
-  ) {
-    return false;
-  }
+/** A plan-mode thread whose run settled with a plan to act on waits on the user. */
+export function hasReadyPlan(
+  thread: Pick<
+    EnvironmentThreadShell,
+    "hasActionableProposedPlan" | "interactionMode" | "latestRun" | "runtime"
+  >,
+): boolean {
   const run = thread.latestRun;
   const runSettled =
     run !== null &&
@@ -51,7 +36,15 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
     run.status !== "running" &&
     run.status !== "waiting" &&
     thread.runtime?.activeRunId !== run.runId;
-  return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
+  return thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled;
+}
+
+export function isThreadWorking(thread: WorkingThreadInput): boolean {
+  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
+  if (thread.pendingSubagentRequest != null) return false;
+  if (thread.childWorking) return true;
+  if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
+  return !hasReadyPlan(thread);
 }
 
 /**

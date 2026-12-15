@@ -453,6 +453,13 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             const sharedHome = yield* makeTempDir("t3code-codex-shared-");
             const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
             const shadowHome = path.join(shadowRoot, "shadow");
+            const layout = yield* resolveCodexHomeLayout(
+              decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+            );
+            yield* materializeCodexShadowHome(layout);
+            // A conflict setup would otherwise move aside stays put when the database refuses.
+            yield* writeTextFile(path.join(sharedHome, "history.jsonl"), "shared");
+            yield* writeTextFile(path.join(shadowHome, "history.jsonl"), "shadow");
             yield* writeTextFile(path.join(sharedHome, entryName), "shared");
             yield* writeTextFile(path.join(shadowHome, entryName), "shadow");
             if (entryName !== "queue_1.sqlite") {
@@ -463,17 +470,14 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
                 path.join(shadowHome, "queue_1.sqlite"),
               );
             }
-            const layout = yield* resolveCodexHomeLayout(
-              decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
-            );
 
             const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
 
             expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
             expect(error).toMatchObject({ entryName, linkPath: path.join(shadowHome, entryName) });
-            expect(yield* fileSystem.readFileString(path.join(shadowHome, entryName))).toBe(
-              "shadow",
-            );
+            for (const name of [entryName, "history.jsonl"]) {
+              expect(yield* fileSystem.readFileString(path.join(shadowHome, name))).toBe("shadow");
+            }
             expect(yield* listConflictRuns(shadowHome)).toEqual([]);
           }
         }),

@@ -339,6 +339,8 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
   readonly effectiveHomePath: string;
   readonly entryName: string;
   readonly backupDirectory: Effect.Effect<string, PlatformError.PlatformError>;
+  /** Conflicts the whole setup checked before moving any of them. */
+  readonly movable: ReadonlySet<string>;
 }): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
   const path = yield* Path.Path;
   const target = path.join(input.sharedHomePath, input.entryName);
@@ -364,7 +366,8 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
   );
 
   if (state._tag === "NotSymlink") {
-    if (SQLITE_ENTRY_NAME.test(input.entryName)) {
+    if (!REPLACEABLE_SHARED_RUNTIME_ENTRIES.has(input.entryName)) {
+      if (input.movable.has(input.entryName)) return yield* replaceConflict(input);
       return yield* new CodexShadowHomeEntryConflictError({
         sharedHomePath: input.sharedHomePath,
         effectiveHomePath: input.effectiveHomePath,
@@ -372,9 +375,6 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
         linkPath: link,
         targetPath: target,
       });
-    }
-    if (!REPLACEABLE_SHARED_RUNTIME_ENTRIES.has(input.entryName)) {
-      return yield* replaceConflict(input);
     }
 
     if (input.entryName === "thread-writer-locks") {
@@ -543,6 +543,33 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     }
   }
 
+  // Refuse before moving anything, so a refused setup leaves the shadow home as it was.
+  const movable = new Set<string>();
+  for (const entryName of entries) {
+    if (isPrivateEntryName(entryName) || REPLACEABLE_SHARED_RUNTIME_ENTRIES.has(entryName)) {
+      continue;
+    }
+    const linkPath = path.join(effectiveHomePath, entryName);
+    const state = yield* readLinkState({
+      fileSystem,
+      sharedHomePath: layout.sharedHomePath,
+      effectiveHomePath,
+      entryName,
+      linkPath,
+    });
+    if (state._tag !== "NotSymlink") continue;
+    if (SQLITE_ENTRY_NAME.test(entryName)) {
+      return yield* new CodexShadowHomeEntryConflictError({
+        sharedHomePath: layout.sharedHomePath,
+        effectiveHomePath,
+        entryName,
+        linkPath,
+        targetPath: path.join(layout.sharedHomePath, entryName),
+      });
+    }
+    movable.add(entryName);
+  }
+
   yield* Effect.forEach(
     shadowEntryNames,
     (entryName) =>
@@ -569,6 +596,7 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
         effectiveHomePath,
         entryName,
         backupDirectory,
+        movable,
       });
     },
     { discard: true },

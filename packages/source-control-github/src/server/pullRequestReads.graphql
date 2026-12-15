@@ -172,7 +172,9 @@ fragment PullRequestCoreFields on PullRequest {
     nodes {
       commit {
         statusCheckRollup {
-          contexts(first: 100) {
+          state
+          # Credentials without Checks read access are refused the contexts but not the state.
+          contexts(first: 100) @include(if: $detailedChecks) {
             nodes {
               ...CheckContext
             }
@@ -198,6 +200,7 @@ query PullRequestCore(
   $requestedReviewers: Int!
   $mergeQueue: Boolean!
   $branchRules: Boolean!
+  $detailedChecks: Boolean!
 ) {
   repository(owner: $owner, name: $name) {
     ...RepositoryMergeMethods
@@ -230,6 +233,7 @@ query PullRequestCoreEnterprise(
   $required: Boolean!
   $requestedReviewers: Int!
   $mergeQueue: Boolean!
+  $detailedChecks: Boolean!
 ) {
   repository(owner: $owner, name: $name) {
     ...RepositoryMergeMethods

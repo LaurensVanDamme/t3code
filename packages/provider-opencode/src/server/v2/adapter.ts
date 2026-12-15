@@ -2515,16 +2515,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* emit({ type: "app_thread.created", driver, appThread });
       yield* emitProviderThread(child);
       yield* emitSubagent(call);
-      const policy = rootOf(call.state).policy;
       // Reused child sessions may retain old mode rules; refresh policy as soon as the call identifies them.
       // A new child keeps the session grants it copied; this repeats a failed writeNewChildRules.
-      if (info === undefined || policy.runtimeMode === "auto") {
-        if (info !== undefined) child.grants.push(...call.state.grants);
-        yield* writeRules(child, policy).pipe(
-          Effect.timeout(REQUEST_REPLY_TIMEOUT),
-          Effect.ignore({ log: true }),
-        );
-      }
+      if (info !== undefined) child.grants.push(...call.state.grants);
+      yield* writeRules(child, rootOf(call.state).policy).pipe(
+        Effect.timeout(REQUEST_REPLY_TIMEOUT),
+        Effect.ignore({ log: true }),
+      );
     });
 
     const settleCall: (
@@ -3779,7 +3776,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           childOwners.set(event.data.sessionID, owner);
           announced.set(event.data.sessionID, event.data);
           holderOf(event.data.parentID)?.wakes.at(-1)?.children.add(event.data.sessionID);
-          if (owner.policy.runtimeMode === "auto") yield* writeNewChildRules(event.data, owner);
+          yield* writeNewChildRules(event.data, owner);
         }
         return;
       }
@@ -4536,8 +4533,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     // A new child starts from a copy of its caller's session rules, which in Auto replay the root
-    // agent's native allows. Write its own before it runs a tool: a wake holds the progress that
-    // names its call, so attaching it can come much later, or never.
+    // agent's native allows and in Full access lack the child agent's own denies. Write its own
+    // before it runs a tool: a wake holds the progress that names its call, so attaching it can
+    // come much later, or never.
     const writeNewChildRules = Effect.fn("OpenCode2Adapter.writeNewChildRules")(
       function* (info: EventOf<"session.created">["data"], owner: ThreadState) {
         const caller = threads.get(info.parentID ?? "") ?? owner;

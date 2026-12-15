@@ -544,6 +544,8 @@ const childCreated = (child: string, ov: Record<string, unknown> = {}) => ({
   title: "Sleep",
   agent: "general",
   model: defaultModel,
+  // OpenCode copies the parent's session rules into the child.
+  permissions: t3Rules,
   ...ov,
 });
 const toolOf = (sid: string, id: string, msg = "msg_assistant") => ({
@@ -609,7 +611,6 @@ const callAgain = (id = "call-again") => {
       executed: false,
     }),
     ev("session.tool.progress", { ...t, metadata: { sessionID: CHILD, status: "running" } }),
-    ...req("session.update", { sessionID: CHILD, permissions: "<any>" }),
     returnedRunning(id),
   ];
 };
@@ -1491,6 +1492,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         const { thread } = yield* openResumed(
           [
             ...bgLaunch(CHILD),
+            // Full access keeps the new child's own denies, which its copied `* allow` overrode.
+            ...req("session.update", {
+              sessionID: CHILD,
+              permissions: [rule("*", "*", "deny"), rule("shell", "*", "allow"), ...mcpRules],
+            }),
             execOk(),
             ...req("session.update", { sessionID: SESSION, permissions: supervisedRules }),
             ...req("session.update", {
@@ -1887,6 +1893,10 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
               "session.created",
               childCreated(child, { title: "Echo", permissions: supervisedRules }),
             ),
+            ...req("session.update", {
+              sessionID: child,
+              permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
+            }),
             ev("permission.asked", { ...shellAsk, sessionID: child }),
             ...permReply(shellAsk.id, child),
             ev("permission.replied", { sessionID: child, requestID: shellAsk.id, reply: "once" }),

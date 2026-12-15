@@ -17,14 +17,14 @@ The first time, your browser or the desktop app asks for microphone access.
 - Or run **Start voice conversation** from the command palette.
 - Or bind **Composer: Start or End Voice Conversation** in [Keybindings](./keybindings.md). It has no default shortcut.
 
-Do the same again to end it. It runs in one thread at a time; starting it in another thread ends it in the first. Leaving the thread ends it too; opening Settings doesn't. It's available once a thread has started, not in a new draft.
+Do the same again to end it. It runs in one thread at a time; starting it in another thread ends it in the first. Leaving the thread ends it too; opening Settings doesn't. It's available once a thread has started, not in a new draft. While it's on, hover the button to see whether it's listening, speaking or waiting for the agent.
 
 ## Taking turns
 
 - Replies are read sentence by sentence as they stream. Code blocks are skipped.
 - When the agent finishes and everything has been read, a short cue plays: T3 Code is listening. Start talking within the listen window (5 seconds by default), or a second cue plays and it stops listening until the next reply.
 - When you pause, what you said is sent. After a send you have a few more seconds to add a follow-up without waiting for the cue.
-- Anything you send while the agent is working steers the running turn instead of queueing behind it, so it hears you right away.
+- Anything you send while the agent is working [steers](./composer.md#send-while-the-agent-is-working) the running turn when the agent supports it, so it hears you right away. Otherwise it's queued and sent when the turn ends.
 
 While it listens, the composer is recording, just as with dictation. Press `Esc` to stop listening, or just start typing: the microphone stops and what you type is sent when you press `Enter`.
 

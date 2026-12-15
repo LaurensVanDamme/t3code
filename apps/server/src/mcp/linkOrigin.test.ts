@@ -142,6 +142,7 @@ const makeTestLayer = () => {
               worktreePath: null,
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+              ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -344,16 +345,28 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       const plain = yield* launch(claudeCode, "Started by Claude Code");
       assert.equal((yield* projections.getThreadShell(plain))?.linkOrigin, undefined);
 
-      // A link's delegated task names its parent there; only a link's launch may.
+      // A link's delegated task names its parent there, and its workflow step
+      // its run; only a link's launch may.
       const delegatedFrom = {
         environmentId: "environment-laptop",
         threadId: "thread:laptop-parent",
         title: "Laptop parent",
       };
-      const task = yield* launch(laptop, "Delegated from the laptop", { delegatedFrom });
-      assert.deepEqual((yield* projections.getThreadShell(task))?.delegatedFrom, delegatedFrom);
-      const claimed = yield* launch(claudeCode, "Claims a parent", { delegatedFrom });
-      assert.equal((yield* projections.getThreadShell(claimed))?.delegatedFrom, undefined);
+      const workflowRun = {
+        environmentId: "environment-laptop",
+        runId: "run-1",
+        workflow: "fix",
+        step: "write",
+      };
+      const claims = { delegatedFrom, workflowRun };
+      const task = yield* launch(laptop, "Delegated from the laptop", claims);
+      const taskShell = yield* projections.getThreadShell(task);
+      assert.deepEqual(taskShell?.delegatedFrom, delegatedFrom);
+      assert.deepEqual(taskShell?.workflowRun, workflowRun);
+      const claimed = yield* launch(claudeCode, "Claims a parent", claims);
+      const claimedShell = yield* projections.getThreadShell(claimed);
+      assert.equal(claimedShell?.delegatedFrom, undefined);
+      assert.equal(claimedShell?.workflowRun, undefined);
       // An agent in the link's thread acts for the link, but cannot claim one either.
       const working = yield* launch(laptop, "Working for the laptop");
       yield* ThreadManagement.ThreadManagementService.pipe(
@@ -377,10 +390,11 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         thread: { threadId: working, providerSessionId: "session", providerInstanceId: instanceId },
         client: undefined,
       };
-      const agentClaimed = yield* launch(agent, "The agent claims a parent", { delegatedFrom });
+      const agentClaimed = yield* launch(agent, "The agent claims a parent", claims);
       const agentShell = yield* projections.getThreadShell(agentClaimed);
       assert.equal(agentShell?.linkOrigin?.sessionId, "laptop");
       assert.equal(agentShell?.delegatedFrom, undefined);
+      assert.equal(agentShell?.workflowRun, undefined);
     }),
   );
 

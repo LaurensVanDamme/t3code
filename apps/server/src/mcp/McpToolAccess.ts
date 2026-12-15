@@ -495,8 +495,13 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
-        // The peer trusts `delegatedFrom` from this link, so only RemoteDelegation sets it, never a caller.
-        const { delegatedFrom: _claimed, ...claimless } = params as { delegatedFrom?: unknown };
+        // The peer trusts `delegatedFrom` and `workflowRun` from this link, so only
+        // RemoteDelegation and a workflow run set them, never a caller.
+        const {
+          delegatedFrom: _parent,
+          workflowRun: _run,
+          ...claimless
+        } = params as { delegatedFrom?: unknown; workflowRun?: unknown };
         const result = yield* forwarding.value.call(scope, tool, target, {
           ...claimless,
           environmentId,

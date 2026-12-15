@@ -856,8 +856,8 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       expect((yield* Ref.get(seen)).launches).toHaveLength(2);
 
-      // Only delegate_task records the parent's side of a delegation, so a
-      // child claimed here would be hidden there with no parent listing it.
+      // Only delegate_task and a workflow run record their side, so a child or
+      // step claimed here would be hidden there with nothing listing it.
       const claimed = yield* launch("thread:laptop-full", {
         clientRequestId: "launch-claimed-child",
         delegatedFrom: {
@@ -865,9 +865,18 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
           threadId: "thread:laptop-full",
           title: "Laptop thread",
         },
+        workflowRun: {
+          environmentId: laptop.environmentId,
+          runId: "run-1",
+          workflow: "fix",
+          step: "write",
+        },
       });
       expect(failureOf(claimed)).toBeUndefined();
-      expect((yield* Ref.get(seen)).launches[2]?.delegatedFrom).toBeUndefined();
+      const { launches } = yield* Ref.get(seen);
+      expect(launches).toHaveLength(3);
+      expect(launches[2]?.delegatedFrom).toBeUndefined();
+      expect(launches[2]?.workflowRun).toBeUndefined();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

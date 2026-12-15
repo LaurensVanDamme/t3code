@@ -147,8 +147,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         isProjectScope
           ? gt`Model for new threads in this project.`
           : !unavailable && modelSource !== "project" && automaticModel
-            ? gt`Default model for new threads, selected automatically. Projects can override it.`
-            : gt`Default model for new threads. Projects can override it.`
+            ? gt`Model for new threads in projects you have not used yet, selected automatically. In other projects, new threads start on the model you last used there, unless the project sets its own.`
+            : gt`Model for new threads in projects you have not used yet. In other projects, new threads start on the model you last used there, unless the project sets its own.`
       }
       status={
         mixedModel
@@ -371,7 +371,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             description={
               isProjectScope
                 ? gt`Permissions for new threads in this project.`
-                : gt`Default permissions for new threads. Projects can override them.`
+                : gt`Permissions for new threads in projects you have not used yet. In other projects, new threads start with the permissions you last used there, unless the project sets its own.`
             }
             resetAction={
               settings.defaultRuntimeMode !== DEFAULT_SERVER_SETTINGS.defaultRuntimeMode ? (

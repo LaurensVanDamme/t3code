@@ -113,8 +113,9 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  /** `fallback` is what glab answers for a host it has no entry for: a top-level `token`, if set. */
-  const login = Effect.fn("GitLabCredentials.login")(function* (host: string, fallback: string) {
+  const login = Effect.fn("GitLabCredentials.login")(function* (host: string) {
+    // glab answers a host it has no entry for with a top-level `token`, if one is set.
+    const fallback = yield* storedToken(NO_ENTRY_HOST);
     const isStored = (token: string) => token !== "" && token !== fallback;
     if (!isStored(yield* storedToken(host))) return Option.none();
     // An OAuth login expires within hours and glab refreshes it only on an API call.
@@ -125,25 +126,34 @@ export const make = Effect.gen(function* () {
     return isStored(token) ? Option.some(Redacted.make(token)) : Option.none();
   });
 
+  /** glab sends a login's token to its `api_host`, else to the host it is stored under. */
+  const apiHosts = yield* Cache.makeWith(
+    (candidate: string) =>
+      glab(["config", "get", "api_host", "--host", candidate]).pipe(
+        Effect.map((apiHost) => GitLabCli.hostOf(apiHost) || candidate),
+      ),
+    {
+      capacity: 64,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? TOKEN_TTL : Duration.zero),
+    },
+  );
+
   const lookup = Effect.fn("GitLabCredentials.lookup")(function* (host: string) {
     const hosts = yield* knownHosts;
     // The login stored under the host itself, else one stored under an SSH alias whose `api_host`
-    // is the host.
-    const candidates = new Set(
-      [
-        ...hosts.filter((known) => known.host === host),
-        ...hosts.filter((known) => known.apiHost === host),
-      ].map((known) => known.host),
+    // is the host. Forged `auth status` lines can name any number of aliases, so try only 2.
+    const aliases = new Set(
+      hosts
+        .filter((known) => known.apiHost === host && known.host !== host)
+        .map((known) => known.host),
     );
-    if (candidates.size === 0) return Option.none();
-    const fallback = yield* storedToken(NO_ENTRY_HOST);
+    const candidates = [
+      ...(hosts.some((known) => known.host === host) ? [host] : []),
+      ...[...aliases].slice(0, 2),
+    ];
     for (const candidate of candidates) {
-      // glab sends a login's token to its `api_host`, else to the host it is stored under.
-      const apiHost =
-        GitLabCli.hostOf(yield* glab(["config", "get", "api_host", "--host", candidate])) ||
-        candidate;
-      if (apiHost !== host) continue;
-      const token = yield* login(candidate, fallback);
+      if ((yield* Cache.get(apiHosts, candidate)) !== host) continue;
+      const token = yield* login(candidate);
       if (Option.isSome(token)) return token;
     }
     return Option.none();

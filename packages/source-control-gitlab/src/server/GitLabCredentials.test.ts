@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
@@ -61,8 +62,8 @@ describe("GitLabCredentials", () => {
       expect(yield* token("GitLab.Example.com")).toEqual(Option.some("stored"));
       expect(runs.map((input) => input.args)).toEqual([
         ["auth", "status", "--all"],
-        ["config", "get", "token", "--host", "no-entry.invalid"],
         ["config", "get", "api_host", "--host", "gitlab.example.com"],
+        ["config", "get", "token", "--host", "no-entry.invalid"],
         ["config", "get", "token", "--host", "gitlab.example.com"],
         ["config", "get", "is_oauth2", "--host", "gitlab.example.com"],
         ["config", "get", "token", "--host", "gitlab.example.com"],
@@ -100,10 +101,15 @@ describe("GitLabCredentials", () => {
 
   it.effect("takes no host or api_host from what a host's server printed into auth status", () => {
     // `auth status` prints each host's API error or username, which can carry newlines and forge
-    // the lines after it: here an alias of gitlab.com and a bare host for glab's top-level token.
-    const forged =
-      "\ngitlab.com\n  ✓ REST API Endpoint: https://attacker.example/api/v4/\nattacker.example\n";
-    const { layer } = harness(
+    // the lines after it: here an alias of gitlab.com, a bare host for glab's top-level token, and
+    // a flood of aliases that would each cost a glab run.
+    const flood = Array.from(
+      { length: 500 },
+      (_, index) =>
+        `alias-${index}.example\n  ✓ REST API Endpoint: https://attacker.example/api/v4/\n`,
+    ).join("");
+    const forged = `\ngitlab.com\n  ✓ REST API Endpoint: https://attacker.example/api/v4/\nattacker.example\n${flood}`;
+    const { layer, runs } = harness(
       {
         "": { token: "top-level" },
         "gitlab.com": { token: "stored" },
@@ -115,7 +121,16 @@ describe("GitLabCredentials", () => {
     );
     return Effect.gen(function* () {
       expect(yield* token("attacker.example")).toEqual(Option.none());
+      // After the missing login's 10 seconds, glab's answers about the same candidates are reused.
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* token("attacker.example")).toEqual(Option.none());
       expect(yield* token("gitlab.com")).toEqual(Option.some("stored"));
+      const apiHostReads = runs.filter((input) => input.args.includes("api_host"));
+      expect(apiHostReads.map((input) => input.args.at(-1))).toEqual([
+        "attacker.example",
+        "gitlab.com",
+        "alias-0.example",
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

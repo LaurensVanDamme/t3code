@@ -5549,7 +5549,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               Effect.ignore({ log: true }),
             );
           }
-          yield* writeRules(state, threadInput.runtimePolicy ?? state.policy);
+          yield* writeRules(state, threadInput.runtimePolicy ?? state.policy).pipe(
+            // A first load that fails closed leaves no half-loaded session, so a retry loads it fully.
+            Effect.onError(() =>
+              Effect.sync(() => {
+                if (!loaded) threads.delete(sessionId);
+              }),
+            ),
+          );
           if (!loaded) yield* recoverShells(state).pipe(Effect.ignore({ log: true }));
           if (cwd != null && native.location.directory !== cwd) {
             yield* client.session.move({

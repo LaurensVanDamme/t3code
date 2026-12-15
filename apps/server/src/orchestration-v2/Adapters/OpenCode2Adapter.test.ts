@@ -2107,6 +2107,36 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect("loads a session fully again after its resume failed on unreadable rules", () =>
+    Effect.gen(function* () {
+      const resumed = [
+        ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
+        ...openRequests(),
+      ];
+      const harness = yield* openHarness(
+        [
+          ...opening,
+          ...resumed,
+          ...req("agent.list", "<any>", {
+            status: 500,
+            body: { _tag: "UnknownError", message: "Cannot load permissions" },
+          }),
+          // The retry stops leftover requests and recovers shells, as a first load does.
+          ...resumed,
+          ...req("agent.list", "<any>", agentList),
+          ...emptyShells,
+        ],
+        { version: "2.2.1" },
+      );
+      const resume = harness.ensureThread({
+        threadId,
+        existingProviderThread: baseProviderThread(yield* DateTime.now),
+      });
+      assert.equal((yield* resume.pipe(Effect.result))._tag, "Failure");
+      yield* resume;
+    }),
+  );
+
   it.effect.each(["unread", "delivered", "cancelled"] as const)(
     "reports whether OpenCode read a steer before Stop (%s)",
     (receipt) =>

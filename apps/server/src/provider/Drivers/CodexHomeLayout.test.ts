@@ -376,23 +376,30 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           yield* writeTextFile(path.join(shadowHome, "memories_v2.lock"), "shadow lock");
           yield* writeTextFile(path.join(sharedHome, "memories_v2", ".git", "HEAD"), "shared");
           yield* writeTextFile(path.join(shadowHome, "memories_v2", ".git", "HEAD"), "shadow");
+          // An unchanged copy, as after Codex rewrites a shared file by rename, needs no backup.
+          yield* writeTextFile(path.join(sharedHome, "installation_id"), "same");
+          yield* writeTextFile(path.join(shadowHome, "installation_id"), "same");
 
           yield* materializeCodexShadowHome(layout);
+          yield* materializeCodexShadowHome(layout);
+          yield* fileSystem.remove(path.join(shadowHome, "installation_id"));
+          yield* writeTextFile(path.join(shadowHome, "installation_id"), "same");
           yield* materializeCodexShadowHome(layout);
 
           const runs = yield* listConflictRuns(shadowHome);
           expect(runs).toHaveLength(1);
           const backup = path.join(shadowHome, CONFLICTS_DIRECTORY, runs[0]!);
-          expect(yield* fileSystem.readDirectory(backup)).toEqual(
-            expect.arrayContaining(["memories_v2", "memories_v2.lock"]),
-          );
+          expect((yield* fileSystem.readDirectory(backup)).toSorted()).toEqual([
+            "memories_v2",
+            "memories_v2.lock",
+          ]);
           expect(yield* fileSystem.readFileString(path.join(backup, "memories_v2.lock"))).toBe(
             "shadow lock",
           );
           expect(
             yield* fileSystem.readFileString(path.join(backup, "memories_v2", ".git", "HEAD")),
           ).toBe("shadow");
-          for (const entryName of ["memories_v2.lock", "memories_v2"]) {
+          for (const entryName of ["memories_v2.lock", "memories_v2", "installation_id"]) {
             expect(yield* fileSystem.readLink(path.join(shadowHome, entryName))).toBe(
               path.join(sharedHome, entryName),
             );

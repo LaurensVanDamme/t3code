@@ -273,6 +273,24 @@ const removePrivateSymlink = Effect.fn("CodexHomeLayout.removePrivateSymlink")(f
 // them one at a time can split a database from its journal. They still fail setup.
 const SQLITE_ENTRY_NAME = /\.sqlite(?:-(?:wal|shm|journal))?$/i;
 
+const sameFileContents = Effect.fn("CodexHomeLayout.sameFileContents")(
+  function* (fileSystem: FileSystem.FileSystem, left: string, right: string) {
+    const [leftInfo, rightInfo] = yield* Effect.all([
+      fileSystem.stat(left),
+      fileSystem.stat(right),
+    ]);
+    if (leftInfo.type !== "File" || rightInfo.type !== "File" || leftInfo.size !== rightInfo.size) {
+      return false;
+    }
+    const [leftBytes, rightBytes] = yield* Effect.all([
+      fileSystem.readFile(left),
+      fileSystem.readFile(right),
+    ]);
+    return Buffer.compare(leftBytes, rightBytes) === 0;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 // Moves a real shadow entry into this setup's backup folder and links the shared entry instead.
 const replaceConflict = Effect.fn("CodexHomeLayout.replaceConflict")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
@@ -288,7 +306,12 @@ const replaceConflict = Effect.fn("CodexHomeLayout.replaceConflict")(function* (
     const movedTo = path.join(yield* input.backupDirectory, input.entryName);
     yield* input.fileSystem.rename(entryPath, movedTo);
     backupPath = movedTo;
-    yield* input.fileSystem.symlink(path.join(input.sharedHomePath, input.entryName), entryPath);
+    const sharedPath = path.join(input.sharedHomePath, input.entryName);
+    yield* input.fileSystem.symlink(sharedPath, entryPath);
+    // Codex rewrites some shared files by rename; an unchanged copy needs no backup.
+    if (yield* sameFileContents(input.fileSystem, movedTo, sharedPath)) {
+      return yield* input.fileSystem.remove(movedTo).pipe(Effect.ignore);
+    }
     yield* Effect.logWarning(
       `Moved Codex shadow home entry '${input.entryName}' to '${movedTo}' so the shared copy can be linked.`,
       { entryName: input.entryName, path: entryPath, backupPath: movedTo },
@@ -536,15 +559,17 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     { concurrency: "unbounded" },
   );
   // Created only when a conflict needs it; the random suffix keeps runs from colliding.
+  const backupRun: { path?: string } = {};
   const backupDirectory = yield* Effect.cached(
     Effect.gen(function* () {
       const conflictsPath = path.join(effectiveHomePath, SHADOW_CONFLICTS_DIRECTORY);
       yield* fileSystem.makeDirectory(conflictsPath, { recursive: true });
       const timestamp = DateTime.formatIso(yield* DateTime.now).replace(/[:.]/g, "-");
-      return yield* fileSystem.makeTempDirectory({
+      backupRun.path = yield* fileSystem.makeTempDirectory({
         directory: conflictsPath,
         prefix: `${timestamp}-`,
       });
+      return backupRun.path;
     }),
   );
   const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
@@ -648,6 +673,13 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     },
     { discard: true },
   );
+  if (backupRun.path !== undefined) {
+    const kept = yield* fileSystem.readDirectory(backupRun.path).pipe(Effect.option);
+    // Only this setup writes to its run folder, so an empty one can go.
+    if (Option.isSome(kept) && kept.value.length === 0) {
+      yield* fileSystem.remove(backupRun.path, { recursive: true }).pipe(Effect.ignore);
+    }
+  }
 
   yield* ensureShadowAuthIsPrivate({
     fileSystem,

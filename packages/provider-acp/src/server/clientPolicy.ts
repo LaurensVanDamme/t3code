@@ -193,7 +193,7 @@ function acpPolicyRequiresApproval(runtimePolicy: AcpRuntimePolicy): boolean {
     : runtimePolicy.approvalPolicy !== "never";
 }
 
-export function isAcpReadKind(toolKind: string): boolean {
+function isAcpReadKind(toolKind: string): boolean {
   return toolKind === "read" || toolKind === "search" || toolKind === "think";
 }
 
@@ -306,12 +306,22 @@ function isAcpMutationKind(toolKind: string): boolean {
   return toolKind === "edit" || toolKind === "delete" || toolKind === "move";
 }
 
+/** A command subject is a command, whatever kind its tool call claims. */
+function acpPermissionRequestKind(request: EffectAcpSchema.RequestPermissionRequest) {
+  return request.subject?.type === "command" ? "execute" : request.toolCall.kind;
+}
+
+/** Whether the shared policy treats this request as a read. */
+export function isAcpReadRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
+  return isAcpReadKind(acpPermissionRequestKind(request) ?? "other");
+}
+
 export function acpPermissionDisposition(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ): AcpPermissionDisposition {
   return acpOperationDisposition(runtimePolicy, {
-    kind: request.subject?.type === "command" ? "execute" : request.toolCall.kind,
+    kind: acpPermissionRequestKind(request),
     changedPaths: acpChangedPathsOfToolCall(request.toolCall),
   });
 }

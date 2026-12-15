@@ -29,7 +29,7 @@ import {
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   acpPermissionDisposition,
-  isAcpReadKind,
+  isAcpReadRequest,
   unknownRecord,
   type AcpRuntimePolicy,
 } from "@t3tools/provider-acp/server/clientPolicy";
@@ -300,10 +300,8 @@ export function antigravityPermissionDisposition(
   ) {
     return "allow";
   }
-  // agy's Auto reviews commands, not file reads: reads follow the shared policy, everything else it sends asks.
-  return policy.runtimeMode === "auto" && !isAcpReadKind(request.toolCall.kind ?? "other")
-    ? "ask"
-    : disposition;
+  // agy's Auto reviews commands, not reads: reads follow the shared policy, the rest it sends asks.
+  return policy.runtimeMode === "auto" && !isAcpReadRequest(request) ? "ask" : disposition;
 }
 
 /** The runtime mode an Antigravity session mode grants; the inverse of `antigravityPermissionMode`. */

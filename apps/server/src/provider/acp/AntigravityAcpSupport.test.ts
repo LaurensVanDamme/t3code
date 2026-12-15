@@ -126,11 +126,17 @@ describe("Antigravity Auto", () => {
   it.each([
     { kind: "execute", expected: "ask" },
     { kind: "read", expected: "allow" },
-  ] as const)("answers $expected to $kind requests in Auto", ({ kind, expected }) => {
+    {
+      kind: "read",
+      subject: { type: "command", command: "rm -rf ~/project", cwd: "/repo" },
+      expected: "ask",
+    },
+  ] as const)("answers $expected to $kind requests in Auto", ({ kind, expected, ...rest }) => {
     const request = {
       sessionId: "session-1",
       toolCall: { toolCallId: "call-1", title: "Tool call", kind },
       options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      ...rest,
     } satisfies EffectAcpSchema.RequestPermissionRequest;
     expect(antigravityPermissionDisposition({ runtimeMode: "auto", cwd: null }, request)).toBe(
       expected,

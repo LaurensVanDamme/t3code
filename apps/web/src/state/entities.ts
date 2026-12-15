@@ -148,14 +148,17 @@ export function useDelegatedUnderParent(): ReadonlySet<string> {
 const EMPTY_RUNTIME_MODE_ATOM = Atom.make<RuntimeMode | null>(null).pipe(
   Atom.withLabel("web-project-last-used-runtime-mode:empty"),
 );
-// Quiet shells and a primitive result keep streaming ticks from re-rendering readers.
+// The project's own rows, unfiltered by hidden tags, so the draft matches what New thread seeds.
+// A primitive result keeps streaming ticks from re-rendering readers.
 const projectLastUsedRuntimeModeAtom = Atom.family((key: string) => {
   const ref = parseScopedProjectKey(key);
   return Atom.make((get): RuntimeMode | null =>
     ref === null
       ? null
-      : (resolveProjectLastUsedSettings(get(environmentThreadShells.quietThreadShellsAtom), ref)
-          ?.runtimeMode ?? null),
+      : (resolveProjectLastUsedSettings(
+          get(environmentThreadShells.threadShellsForProjectRefsAtom([ref])),
+          ref,
+        )?.runtimeMode ?? null),
   ).pipe(Atom.withLabel(`web-project-last-used-runtime-mode:${key}`));
 });
 

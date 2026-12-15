@@ -2517,8 +2517,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* emitSubagent(call);
       const policy = rootOf(call.state).policy;
       // Reused child sessions may retain old mode rules; refresh policy as soon as the call identifies them.
-      // A new child starts from a copy of its caller's session rules, which in Auto replay the root
-      // agent's native allows over the child agent's own rules. Keep the copied session grants.
+      // A new child keeps the session grants it copied; this repeats a failed writeNewChildRules.
       if (info === undefined || policy.runtimeMode === "auto") {
         if (info !== undefined) child.grants.push(...call.state.grants);
         yield* writeRules(child, policy).pipe(
@@ -3780,6 +3779,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           childOwners.set(event.data.sessionID, owner);
           announced.set(event.data.sessionID, event.data);
           holderOf(event.data.parentID)?.wakes.at(-1)?.children.add(event.data.sessionID);
+          if (owner.policy.runtimeMode === "auto") yield* writeNewChildRules(event.data, owner);
         }
         return;
       }
@@ -4534,6 +4534,45 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       state.policy = policy;
     });
+
+    // A new child starts from a copy of its caller's session rules, which in Auto replay the root
+    // agent's native allows. Write its own before it runs a tool: a wake holds the progress that
+    // names its call, so attaching it can come much later, or never.
+    const writeNewChildRules = Effect.fn("OpenCode2Adapter.writeNewChildRules")(
+      function* (info: EventOf<"session.created">["data"], owner: ThreadState) {
+        const caller = threads.get(info.parentID ?? "") ?? owner;
+        const rules = yield* rulesFor(
+          {
+            directory: caller.directory,
+            agent: info.agent ?? "build",
+            grants: caller.grants,
+            subagent: undefined,
+            parentSessionId: info.parentID,
+          },
+          owner.policy,
+          owner.providerThread.appThreadId,
+          owner.userMcp,
+        );
+        if (!sameRules(info.permissions, rules)) {
+          yield* client.session.update({
+            sessionID: Session.ID.make(info.sessionID),
+            permissions: rules,
+          });
+        }
+        // Attaching the child then skips the same write.
+        announced.set(info.sessionID, { ...info, permissions: rules });
+      },
+      (effect) =>
+        effect.pipe(
+          Effect.timeout(REQUEST_REPLY_TIMEOUT),
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "Could not write a new OpenCode subagent's permission rules; T3 retries when its call names it.",
+              cause,
+            ).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) })),
+          ),
+        ),
+    );
 
     const writeTitle = Effect.fnUntraced(function* (state: ThreadState, title: string) {
       const next = title.trim();

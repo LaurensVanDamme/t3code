@@ -1526,18 +1526,32 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  it.effect("keeps a new subagent in Auto off its parent's native allows", () =>
+  it.effect("keeps a new subagent in Auto off its parent's native allows, even in a wake", () =>
     Effect.gen(function* () {
       // OpenCode copies the parent's session rules into a new child, after the child agent's own.
       const allow = rule("shell", "*", "allow");
+      const NEXT = "ses_next00000000000000000000";
+      const childRules = (sessionID: string) =>
+        req("session.update", {
+          sessionID,
+          permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
+        });
+      const gate = makeProviderReplayGate(["wake-ended"]);
+      const offered =
+        yield* Deferred.make<ProviderContinuationRequests.ProviderContinuationRequest>();
       const { thread } = yield* openResumed(
         [
-          ...bgLaunch(CHILD),
-          ...req("session.update", {
-            sessionID: CHILD,
-            permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
-          }),
+          ...bgLaunch(CHILD).slice(0, -1),
+          ...childRules(CHILD),
+          ...bgLaunch(CHILD).slice(-1),
           execOk(),
+          ...bgWake("msg_report", "CHILD_OK"),
+          // A wake holds the progress that names this call until its continuation runs.
+          ...subagentStart(SESSION, "call-next", NEXT, "Next").slice(0, -1),
+          ...childRules(NEXT),
+          ...subagentStart(SESSION, "call-next", NEXT, "Next").slice(-1),
+          returnedRunning("call-next", NEXT),
+          ev("session.execution.succeeded", { sessionID: SESSION }, "wake-ended"),
         ],
         {
           auto: true,
@@ -1549,9 +1563,16 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
               permissions: [...agent.permissions, allow],
             })),
           },
+          replayGate: gate,
         },
-      );
+      ).pipe(offerLayer((r) => Deferred.succeed(offered, r).pipe(Effect.asVoid)));
       assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      const offer = yield* Deferred.await(offered);
+      yield* Effect.promise(() => gate.waitForReached("wake-ended"));
+      gate.release("wake-ended");
+      // Attaching the child does not write the same rules again.
+      const wake = yield* startContinuation(thread, offer);
+      assert.equal((yield* wake.awaitTerminal()).status, "completed");
     }),
   );
 

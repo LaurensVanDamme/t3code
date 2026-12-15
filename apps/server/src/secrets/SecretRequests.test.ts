@@ -26,12 +26,14 @@ import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { defineSecretProvider } from "@t3tools/secret-provider-core/shared/definition";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
@@ -120,6 +122,8 @@ const withService = <A, E>(
     readonly storedValues: Effect.Effect<ReadonlyArray<string>>;
     readonly storedNames: Effect.Effect<ReadonlyArray<string>>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
+    /** Paths the service deleted, in order. */
+    readonly removed: Queue.Dequeue<string>;
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
@@ -130,6 +134,9 @@ const withService = <A, E>(
       readonly optional?: boolean;
     }>;
     readonly directory?: string;
+    /** `XDG_RUNTIME_DIR`, where delivered files go. */
+    readonly runtimeDir?: string;
+    readonly waitForThread?: ThreadManagementService.ThreadManagementService["Service"]["waitForThread"];
     readonly runStatus?: "running" | "completed";
     readonly failedRecords?: number;
     readonly resolver?: Layer.Layer<SecretResolver.SecretResolver>;
@@ -140,6 +147,9 @@ const withService = <A, E>(
     const path = yield* Path.Path;
     const secretsDir =
       options.directory ?? (yield* fs.makeTempDirectoryScoped({ prefix: "secret-store-test-" }));
+    const runtimeDir =
+      options.runtimeDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "secret-runtime-test-" }));
+    const removed = yield* Queue.unbounded<string>();
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
@@ -189,6 +199,7 @@ const withService = <A, E>(
             dispatched.push(command);
             return real.dispatch(command);
           },
+          waitForThread: options.waitForThread ?? real.waitForThread,
         }),
       ),
     ).pipe(Layer.provide(layerRealThreads));
@@ -206,7 +217,21 @@ const withService = <A, E>(
       layerProjection,
       layerThreads,
     );
-    const layerAll = SecretRequests.layer.pipe(Layer.provideMerge(layerDeps));
+    const layerObservedFileSystem = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (real) =>
+        FileSystem.FileSystem.of({
+          ...real,
+          remove: (path, removeOptions) =>
+            real.remove(path, removeOptions).pipe(Effect.tap(() => Queue.offer(removed, path))),
+        }),
+      ),
+    );
+    const layerAll = SecretRequests.layer.pipe(
+      Layer.provide(layerObservedFileSystem),
+      Layer.provide(Layer.succeed(HostProcess.Environment, { XDG_RUNTIME_DIR: runtimeDir })),
+      Layer.provideMerge(layerDeps),
+    );
 
     return yield* Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -408,7 +433,7 @@ const withService = <A, E>(
         Effect.map((entries) => entries.map(([name]) => name)),
         Effect.orDie,
       );
-      return yield* body({ service, storedValues, storedNames, dispatched });
+      return yield* body({ service, storedValues, storedNames, dispatched, removed });
     }).pipe(Effect.provide(layerAll));
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -611,14 +636,39 @@ it.effect("refuses an answer once the agent that asked has stopped", () =>
 
 const SECRET_FILE_TTL_MS = 24 * 60 * 60 * 1000;
 
-it.effect("a file request moves its value to an owner-only file, once", () =>
+/** Waits on a run's work until `ended` completes, reporting each wait to `waits`. */
+const stubRunWork =
+  (
+    waits: Queue.Queue<ThreadManagementService.ThreadManagementWaitInput>,
+    ended: Effect.Effect<void>,
+  ): ThreadManagementService.ThreadManagementService["Service"]["waitForThread"] =>
+  (input) =>
+    Queue.offer(waits, input).pipe(
+      Effect.andThen(ended),
+      Effect.as({ threadId: input.threadId, run: null, timedOut: false }),
+    );
+
+const untilRemoved = (removed: Queue.Dequeue<string>, file: string): Effect.Effect<void> =>
+  Queue.take(removed).pipe(
+    Effect.flatMap((path) => (path === file ? Effect.void : untilRemoved(removed, file))),
+  );
+
+it.effect("a file request moves its value to an owner-only file until its run's work ends", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
-    const file = yield* withService(
-      ({ service, storedValues, dispatched }) =>
+    const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "secret-runtime-test-" });
+    // Earlier versions left delivered files in the data folder, which backups copy.
+    const leftInDataFolder = path.join(directory, "files", "0".repeat(32));
+    yield* fs.makeDirectory(path.dirname(leftInDataFolder));
+    yield* fs.writeFileString(leftInDataFolder, "old secret");
+    const waits = yield* Queue.unbounded<ThreadManagementService.ThreadManagementWaitInput>();
+    const runWorkEnded = yield* Deferred.make<void>();
+    yield* withService(
+      ({ service, storedValues, dispatched, removed }) =>
         Effect.gen(function* () {
+          assert.isFalse(yield* fs.exists(path.dirname(leftInDataFolder)));
           yield* service.answer({
             threadId,
             turnItemId,
@@ -629,6 +679,8 @@ it.effect("a file request moves its value to an owner-only file, once", () =>
             delivery: "file",
           });
           const file = singleFile(yield* service.saveToFile({ threadId, turnItemId }));
+          // In the user's runtime folder, which backups skip, not the data folder.
+          assert.equal(path.dirname(path.dirname(file)), runtimeDir);
           assert.equal(yield* fs.readFileString(file), "cf_token'$(id)");
           assert.deepEqual(yield* storedValues, []);
           if ((yield* HostProcess.Platform) !== "win32") {
@@ -640,18 +692,27 @@ it.effect("a file request moves its value to an owner-only file, once", () =>
           const ref = SecretRef.make(`secret-ref:${path.basename(file)}`);
           const reused = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
           assert.equal(reused.reason, "ref_unavailable");
-          return file;
-        }),
-      { delivery: "file", directory },
-    );
 
-    const { mtime } = yield* fs.stat(file);
-    yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS);
-    yield* withService(() => Effect.void, { directory });
-    assert.isTrue(yield* fs.exists(file));
-    yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 1);
-    yield* withService(() => Effect.void, { directory });
-    assert.isFalse(yield* fs.exists(file));
+          // It stays while the run that asked, or a task it delegated, still works.
+          assert.deepInclude(yield* Queue.take(waits), {
+            projectId,
+            threadId,
+            runId,
+            untilDelegatedWorkSettled: true,
+          });
+          assert.isTrue(yield* fs.exists(file));
+          yield* Deferred.succeed(runWorkEnded, undefined);
+          yield* untilRemoved(removed, file);
+          assert.isFalse(yield* fs.exists(file));
+        }),
+      {
+        delivery: "file",
+        directory,
+        runtimeDir,
+        waitForThread: stubRunWork(waits, Deferred.await(runWorkEnded)),
+      },
+    );
+    assert.deepEqual(yield* fs.readDirectory(runtimeDir), []);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -730,6 +791,8 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "secret-runtime-test-" });
+    const waits = yield* Queue.unbounded<ThreadManagementService.ThreadManagementWaitInput>();
     const spans: Array<Tracer.NativeSpan> = [];
     const tracer = Tracer.make({
       span: (options) => {
@@ -739,29 +802,32 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
       },
     });
     const pasted = "4829'$(id) 16";
+    const pastedIn = { projectId, threadId, runId };
     const file = yield* withService(
-      ({ service, storedValues, dispatched }) =>
+      ({ service, storedValues, dispatched, removed }) =>
         Effect.gen(function* () {
           const file = yield* service.savePasted({
-            threadId,
+            ...pastedIn,
             requestNamespace: "session-a",
             requestKey: "key-1",
             value: pasted,
           });
-          assert.equal(path.dirname(file), path.join(directory, "files"));
+          assert.equal(path.dirname(path.dirname(file)), runtimeDir);
           assert.match(path.basename(file), /^[0-9a-f]{32}$/);
           assert.equal(yield* fs.readFileString(file), pasted);
           if ((yield* HostProcess.Platform) !== "win32") {
             assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
             assert.equal((yield* fs.stat(path.dirname(file))).mode & 0o777, 0o700);
           }
+          // Kept for the run, and any task it hands the path to.
+          assert.deepInclude(yield* Queue.take(waits), { runId, untilDelegatedWorkSettled: true });
           // No card and no stored copy: the thread never hears of it.
           assert.deepEqual(dispatched, []);
           assert.deepEqual(yield* storedValues, []);
           // A retry with the same key gets the same file, unchanged even if the value differs.
           assert.equal(
             yield* service.savePasted({
-              threadId,
+              ...pastedIn,
               requestNamespace: "session-a",
               requestKey: "key-1",
               value: "other",
@@ -769,29 +835,35 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
             file,
           );
           assert.equal(yield* fs.readFileString(file), pasted);
-          // Another key, or the same key from another provider session, gets its own file.
-          const other = yield* service.savePasted({
-            threadId,
-            requestNamespace: "session-a",
-            requestKey: "key-2",
-            value: "x",
-          });
-          assert.notEqual(other, file);
-          const otherSession = yield* service.savePasted({
-            threadId,
-            requestNamespace: "session-b",
-            requestKey: "key-1",
-            value: "y",
-          });
-          assert.notEqual(otherSession, file);
+          // Another key, the same key from another provider session or another run gets its own file.
+          for (const other of [
+            { ...pastedIn, requestNamespace: "session-a", requestKey: "key-2" },
+            { ...pastedIn, requestNamespace: "session-b", requestKey: "key-1" },
+            {
+              ...pastedIn,
+              runId: RunId.make("run-2"),
+              requestNamespace: "session-a",
+              requestKey: "key-1",
+            },
+          ]) {
+            assert.notEqual(yield* service.savePasted({ ...other, value: "x" }), file);
+          }
           assert.equal(yield* fs.readFileString(file), pasted);
           // Its name is not a ref to the value.
           const ref = SecretRef.make(`secret-ref:${path.basename(file)}`);
           const reused = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
           assert.equal(reused.reason, "ref_unavailable");
+
+          // A run whose work never settles keeps it no longer than a day.
+          const { mtime } = yield* fs.stat(file);
+          yield* TestClock.setTime(
+            Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 60 * 60 * 1000,
+          );
+          yield* untilRemoved(removed, file);
+          assert.isFalse(yield* fs.exists(file));
           return file;
         }).pipe(Effect.withTracer(tracer)),
-      { directory },
+      { directory, runtimeDir, waitForThread: stubRunWork(waits, Effect.never) },
     );
     const recorded = spans.flatMap((span) => [
       span.name,
@@ -800,12 +872,10 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
     assert.include(recorded, "SecretRequests.savePasted");
     assert.isFalse(recorded.some((value) => value.includes("4829")));
 
-    const { mtime } = yield* fs.stat(file);
-    yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS);
-    yield* withService(() => Effect.void, { directory });
-    assert.isTrue(yield* fs.exists(file));
-    yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 1);
-    yield* withService(() => Effect.void, { directory });
+    // A server that crashed left this behind; the next one deletes it as it starts.
+    yield* fs.makeDirectory(path.dirname(file));
+    yield* fs.writeFileString(file, pasted);
+    yield* withService(() => Effect.void, { directory, runtimeDir });
     assert.isFalse(yield* fs.exists(file));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

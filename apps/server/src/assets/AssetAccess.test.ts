@@ -745,10 +745,15 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-state-" });
       const alias = path.join(root, "alias");
       yield* fs.symlink(stateFile, alias);
+      // A secret saved to a file for an agent's commands, in the temporary folder.
+      const secretFile = path.join(root, "t3code-secret-files-0123456789abcdef", "a".repeat(32));
+      yield* fs.makeDirectory(path.dirname(secretFile));
+      yield* fs.writeFileString(secretFile, "hunter2");
       const threadId = ThreadId.make("thread-1");
       for (const resource of [
         { _tag: "media-file", threadId, path: stateFile, disposition: "attachment" },
         { _tag: "media-file", threadId, path: alias, disposition: "attachment" },
+        { _tag: "media-file", threadId, path: secretFile, disposition: "attachment" },
         {
           _tag: "media-file",
           threadId,

@@ -1,24 +1,29 @@
 // Answers stay in the secret store behind one-use refs; orchestration records only request status.
 // Consuming tools keep values out of transcripts, projections, clients and model context.
-// A `file` request instead moves its value to an owner-only file for the agent's own shell.
-// A secret the user pasted in chat goes straight to such a file, with no card.
+// A `file` request instead moves its value to an owner-only temporary file for the agent's own
+// shell, as does a secret the user pasted in chat (no card); it lasts until its run's work ends.
+import * as NodeOS from "node:os";
+
 import {
   CommandId,
   SecretRef,
   SecretRequestError,
   type OrchestrationV2TurnItem,
   type ProjectId,
+  type RunId,
   type SecretReference,
   type SecretRequestAnswerInput,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
+import * as FiberMap from "effect/FiberMap";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -27,6 +32,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { SECRET_FILES_DIRECTORY_PREFIX } from "../auth/serverInternalPaths.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -93,7 +99,10 @@ export class SecretRequests extends Context.Service<
     >;
     /** Writes a secret the user pasted in chat to an owner-only file and returns its path. */
     readonly savePasted: (input: {
+      readonly projectId: ProjectId;
       readonly threadId: ThreadId;
+      /** The active run the file is for; it is deleted when that run's work ends. */
+      readonly runId: RunId;
       /** The provider session's namespace, so two sessions' keys never share a file. */
       readonly requestNamespace: string;
       readonly requestKey: string;
@@ -108,8 +117,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const resolver = yield* SecretResolver.SecretResolver;
-  // Beside the store's own files so the same owner-only directory and cleanup rules apply.
-  const filesDir = store.directory === undefined ? undefined : path.join(store.directory, "files");
+  const environment = yield* HostProcess.Environment;
 
   const mac = yield* Mac.Mac;
   // Keyed by the salt's hex text, as refs saved by earlier versions were.
@@ -119,6 +127,67 @@ const make = Effect.gen(function* () {
       Hex.encode(yield* store.getOrCreateRandom("secret-request-salt", 32).pipe(Effect.orDie)),
     ),
   ).pipe(Effect.orDie);
+
+  // Backups skip these: the per-user tmpfs on Linux when there is one, else the temp folder.
+  const runtimeDir = environment.XDG_RUNTIME_DIR;
+  const filesRoot =
+    runtimeDir !== undefined &&
+    path.isAbsolute(runtimeDir) &&
+    (yield* fileSystem.exists(runtimeDir).pipe(Effect.orElseSucceed(() => false)))
+      ? runtimeDir
+      : NodeOS.tmpdir();
+  // One folder per data folder, so servers on other data folders keep their own files.
+  const filesDir = path.join(
+    filesRoot,
+    SECRET_FILES_DIRECTORY_PREFIX +
+      Hex.encode(
+        yield* mac.sign(refKey, new TextEncoder().encode("files")).pipe(Effect.orDie),
+      ).slice(0, 16),
+  );
+  const removeFilesDir = fileSystem
+    .remove(filesDir, { recursive: true, force: true })
+    .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not delete secret files", cause)));
+  // Runs are followed only while this server lives, so no file outlives it.
+  yield* removeFilesDir;
+  yield* Effect.addFinalizer(() => removeFilesDir);
+  // Earlier versions kept these files in the data folder.
+  if (store.directory !== undefined) {
+    yield* fileSystem
+      .remove(path.join(store.directory, "files"), { recursive: true, force: true })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not delete secret files left in the data folder", cause),
+        ),
+      );
+  }
+
+  const expiries = yield* FiberMap.make<string>();
+  /** Deletes `file` once the run that received it, and the work it delegated, has ended. */
+  const expireWithRun = (
+    file: string,
+    {
+      projectId,
+      threadId,
+      runId,
+    }: { readonly projectId: ProjectId; readonly threadId: ThreadId; readonly runId: RunId },
+  ) =>
+    threadManagement
+      .waitForThread({
+        projectId,
+        threadId,
+        runId,
+        timeoutMs: SECRET_REF_TTL_MS,
+        untilDelegatedWorkSettled: true,
+      })
+      .pipe(
+        Effect.andThen(fileSystem.remove(file, { force: true })),
+        // The sweep still deletes it after SECRET_REF_TTL_MS.
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not delete a secret file when its run ended", cause),
+        ),
+        FiberMap.run(expiries, file, { onlyIfMissing: true }),
+        Effect.asVoid,
+      );
   const refFor = (threadId: ThreadId, turnItemId: string, field?: string) =>
     mac
       .sign(
@@ -318,10 +387,20 @@ const make = Effect.gen(function* () {
     return value;
   });
 
-  const writeSecretFile = (dir: string, file: string, value: string) => {
+  const writeSecretFile = (file: string, value: string) => {
     const partial = `${file}.partial`;
-    return fileSystem.makeDirectory(dir, { recursive: true, mode: 0o700 }).pipe(
-      Effect.andThen(fileSystem.chmod(dir, 0o700)),
+    return fileSystem.makeDirectory(filesDir, { recursive: true, mode: 0o700 }).pipe(
+      // In a shared temp folder another user could have planted a link; chmod fails on their folder.
+      Effect.andThen(
+        fileSystem.readLink(filesDir).pipe(
+          Effect.option,
+          Effect.filterOrFail(
+            Option.isNone,
+            () => new SecretRequestError({ reason: "store_failed" }),
+          ),
+        ),
+      ),
+      Effect.andThen(fileSystem.chmod(filesDir, 0o700)),
       Effect.andThen(fileSystem.remove(partial, { force: true })),
       // `wx` never follows or replaces an existing path.
       Effect.andThen(
@@ -349,12 +428,13 @@ const make = Effect.gen(function* () {
     if (
       item?.type !== "secret_request" ||
       item.secretStatus !== "saved" ||
-      item.delivery !== "file"
+      item.delivery !== "file" ||
+      item.runId === null
     ) {
       return yield* new SecretRequestError({ reason: "not_a_file_request" });
     }
-    if (filesDir === undefined) return yield* new SecretRequestError({ reason: "store_failed" });
     const projectId = records.thread.projectId;
+    const run = { projectId, threadId: input.threadId, runId: item.runId };
     const deliver = Effect.fn("SecretRequests.deliverFile")(function* (field: FieldName) {
       const ref = yield* refFor(input.threadId, item.id, field);
       const file = path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length));
@@ -365,12 +445,11 @@ const make = Effect.gen(function* () {
           removed ? Effect.succeed(file) : new SecretRequestError({ reason: "consume_failed" }),
         ),
       );
-      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) {
-        return yield* removeStored;
+      if (!(yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false)))) {
+        // The stored value goes only after the file is complete, so a failed write can retry.
+        yield* writeSecretFile(file, yield* readRef({ ref, projectId }));
       }
-      // The stored value goes only after the file is complete, so a failed write can retry.
-      const value = yield* readRef({ ref, projectId });
-      yield* writeSecretFile(filesDir, file, value);
+      yield* expireWithRun(file, run);
       return yield* removeStored;
     });
     const { fields } = item;
@@ -394,17 +473,18 @@ const make = Effect.gen(function* () {
   const savePasted: SecretRequests["Service"]["savePasted"] = Effect.fn(
     "SecretRequests.savePasted",
   )(function* (input) {
-    if (filesDir === undefined) return yield* new SecretRequestError({ reason: "store_failed" });
     const ref = yield* refFor(
       input.threadId,
-      `pasted\u0000${input.requestNamespace}\u0000${input.requestKey}`,
+      `pasted\u0000${input.runId}\u0000${input.requestNamespace}\u0000${input.requestKey}`,
     );
     const file = path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length));
     // A retry with the same clientRequestId gets the file the first call wrote, unchanged, so a
     // command already holding that path never reads another value.
     return yield* Effect.gen(function* () {
-      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) return file;
-      yield* writeSecretFile(filesDir, file, input.value);
+      if (!(yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false)))) {
+        yield* writeSecretFile(file, input.value);
+      }
+      yield* expireWithRun(file, input);
       return file;
     }).pipe(consumeLock.withPermits(1));
   });
@@ -431,7 +511,7 @@ const make = Effect.gen(function* () {
     Effect.withSpan("SecretRequests.sweepExpired"),
   );
   const sweepExpiredFiles = Effect.gen(function* () {
-    if (filesDir === undefined || !(yield* fileSystem.exists(filesDir))) return;
+    if (!(yield* fileSystem.exists(filesDir))) return;
     const now = yield* Clock.currentTimeMillis;
     let removed = 0;
     for (const name of yield* fileSystem.readDirectory(filesDir)) {

@@ -2924,7 +2924,9 @@ const make = Effect.gen(function* () {
         }
         const file = yield* secretRequests
           .savePasted({
+            projectId: parent.thread.projectId,
             threadId,
+            runId: run.id,
             requestNamespace: scope.requestNamespace,
             requestKey: yield* requestKey(input.clientRequestId),
             value: input.value,

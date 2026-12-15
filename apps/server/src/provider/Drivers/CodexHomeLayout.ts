@@ -161,10 +161,33 @@ export class CodexShadowHomeEntryConflictError extends Schema.TaggedError<CodexS
     entryName: Schema.String,
     linkPath: Schema.String,
     targetPath: Schema.String,
+    reason: Schema.Literals([
+      "holds-shared-home",
+      "sqlite",
+      "shared-folder",
+      "unmanaged-home",
+      "written-during-setup",
+    ]),
   },
 ) {
   override get message(): string {
-    return `Cannot create Codex shadow home entry '${this.entryName}' because '${this.linkPath}' already exists and is not a symlink.`;
+    const reason =
+      this.reason === "holds-shared-home"
+        ? `the shared home '${this.sharedHomePath}' is inside it`
+        : this.reason === "sqlite"
+          ? "it is a SQLite database file, which T3 Code never moves"
+          : this.reason === "shared-folder"
+            ? "it is a folder T3 Code always links, so it may hold Codex data"
+            : this.reason === "unmanaged-home"
+              ? "T3 Code has not set up this shadow home before, so it moves nothing in it"
+              : "Codex wrote it while setup was running";
+    const fix =
+      this.reason === "holds-shared-home"
+        ? "Use a CODEX_HOME path outside the shadow home to fix this."
+        : this.reason === "sqlite"
+          ? "Move the database's files (.sqlite, -wal, -shm, -journal) out of the shadow home together to fix this."
+          : "Move it out of the shadow home to fix this.";
+    return `Cannot link Codex shadow home entry '${this.entryName}' because '${this.linkPath}' already exists and is not a symlink, and ${reason}. ${fix}`;
   }
 }
 
@@ -410,6 +433,7 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
         entryName: input.entryName,
         linkPath: link,
         targetPath: target,
+        reason: "written-during-setup",
       });
     }
 
@@ -627,18 +651,23 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
       linkPath,
     });
     if (state._tag !== "NotSymlink") continue;
-    if (
-      !managed ||
-      SQLITE_ENTRY_NAME.test(entryName) ||
-      KNOWN_SHARED_DIRECTORY_NAMES.has(entryName) ||
-      (yield* holdsSharedHome(linkPath))
-    ) {
+    const refusal = (yield* holdsSharedHome(linkPath))
+      ? "holds-shared-home"
+      : SQLITE_ENTRY_NAME.test(entryName)
+        ? "sqlite"
+        : KNOWN_SHARED_DIRECTORY_NAMES.has(entryName)
+          ? "shared-folder"
+          : !managed
+            ? "unmanaged-home"
+            : undefined;
+    if (refusal !== undefined) {
       return yield* new CodexShadowHomeEntryConflictError({
         sharedHomePath: layout.sharedHomePath,
         effectiveHomePath,
         entryName,
         linkPath,
         targetPath: path.join(layout.sharedHomePath, entryName),
+        reason: refusal,
       });
     }
     movable.add(entryName);

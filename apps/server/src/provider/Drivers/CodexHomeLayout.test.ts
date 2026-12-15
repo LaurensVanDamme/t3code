@@ -452,7 +452,11 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
 
             expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
-            expect(error).toMatchObject({ entryName, linkPath: path.join(shadowHome, entryName) });
+            expect(error).toMatchObject({
+              entryName,
+              linkPath: path.join(shadowHome, entryName),
+              reason: "sqlite",
+            });
             for (const name of [entryName, "history.jsonl"]) {
               expect(yield* fileSystem.readFileString(path.join(shadowHome, name))).toBe("shadow");
             }
@@ -475,6 +479,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             {
               // An old standalone Codex home, or another folder setup never linked.
               entryName: "config.toml",
+              reason: "unmanaged-home",
               sharedHome: (root: string) => path.join(root, "shared"),
               prepare: (sharedHome: string, shadowHome: string) =>
                 Effect.all([
@@ -485,6 +490,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             {
               // Codex writes shared folders through their links; a real one holds data.
               entryName: "skills",
+              reason: "shared-folder",
               sharedHome: (root: string) => path.join(root, "shared"),
               prepare: (sharedHome: string, shadowHome: string) =>
                 Effect.all([
@@ -496,6 +502,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             {
               // The shared home lives inside the shadow home's copy of a shared entry.
               entryName: "memories_v2",
+              reason: "holds-shared-home",
               sharedHome: (root: string) => path.join(root, "shadow", "memories_v2", "shared"),
               prepare: (sharedHome: string, shadowHome: string) =>
                 Effect.all([
@@ -505,7 +512,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
                 ]),
             },
           ];
-          for (const { entryName, sharedHome: sharedHomeIn, prepare } of cases) {
+          for (const { entryName, reason, sharedHome: sharedHomeIn, prepare } of cases) {
             const root = yield* makeTempDir("t3code-codex-root-");
             const sharedHome = sharedHomeIn(root);
             const shadowHome = path.join(root, "shadow");
@@ -515,7 +522,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             const error = yield* setUp(sharedHome, shadowHome).pipe(Effect.flip);
 
             expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
-            expect(error).toMatchObject({ entryName });
+            expect(error).toMatchObject({ entryName, reason });
             const shadowCopy =
               entryName === "config.toml" ? entryName : path.join(entryName, "config.toml");
             expect(yield* fileSystem.readFileString(path.join(shadowHome, shadowCopy))).toBe(

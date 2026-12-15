@@ -566,7 +566,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           );
           yield* materializeCodexShadowHome(layout);
           yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
-          for (const entryName of ["cache.json", "history.jsonl"]) {
+          for (const entryName of ["cache.json", "history.jsonl", "session_index.jsonl"]) {
             yield* writeTextFile(path.join(sharedHome, entryName), "shared");
             yield* writeTextFile(path.join(shadowHome, entryName), "shadow");
           }
@@ -587,7 +587,12 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             symlink: (target, link) =>
               link === path.join(shadowHome, "cache.json")
                 ? Effect.fail(failure("symlink"))
-                : fileSystem.symlink(target, link),
+                : link === path.join(shadowHome, "session_index.jsonl")
+                  ? // Codex writes the entry between the move and the link.
+                    fileSystem
+                      .writeFileString(link, "codex")
+                      .pipe(Effect.andThen(Effect.fail(failure("symlink"))))
+                  : fileSystem.symlink(target, link),
           });
 
           yield* materializeCodexShadowHome(layout).pipe(
@@ -599,6 +604,15 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
               "shadow",
             );
           }
+          expect(
+            yield* fileSystem.readFileString(path.join(shadowHome, "session_index.jsonl")),
+          ).toBe("codex");
+          const [run] = yield* listConflictRuns(shadowHome);
+          expect(
+            yield* fileSystem.readFileString(
+              path.join(shadowHome, CONFLICTS_DIRECTORY, run!, "session_index.jsonl"),
+            ),
+          ).toBe("shadow");
           expect(yield* fileSystem.readLink(path.join(shadowHome, "config.toml"))).toBe(
             path.join(sharedHome, "config.toml"),
           );

@@ -1834,34 +1834,48 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
-  it.effect("allows a thread's extra roots except ones matching siblings", () =>
-    Effect.gen(function* () {
-      const permissions = [
-        ...supervisedRules.slice(0, 3),
-        rule("external_directory", "/repos/api/*", "allow"),
-        ...supervisedRules.slice(3),
-      ];
-      const h = yield* openHarness([
-        ...opening,
-        ...req("agent.list", "<any>", agentList),
-        ...reqData(
-          "session.create",
-          {
-            location: { directory: WORK },
-            model: { providerID: "opencode", id: "big-pickle" },
-            permissions,
+  it.effect.each(["approval-required", "auto"] as const)(
+    "allows a thread's extra roots except ones matching siblings in %s",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        const root = rule("external_directory", "/repos/api/*", "allow");
+        // OpenCode's default agent asks for outside directories; Auto replays that ask.
+        const permissions =
+          runtimeMode === "auto"
+            ? [...supervisedRules.slice(0, 3), ...buildPaths, root, ...mcpRules]
+            : [...supervisedRules.slice(0, 3), root, ...supervisedRules.slice(3)];
+        const h = yield* openHarness([
+          ...opening,
+          ...req("agent.list", "<any>", {
+            ...agentList,
+            data: agentList.data.map((agent) => ({
+              ...agent,
+              permissions: [
+                rule("*", "*", "allow"),
+                rule("external_directory", "*", "ask"),
+                ...buildPaths,
+              ],
+            })),
+          }),
+          ...reqData(
+            "session.create",
+            {
+              location: { directory: WORK },
+              model: { providerID: "opencode", id: "big-pickle" },
+              permissions,
+            },
+            sessionInfo({ permissions }),
+          ),
+        ]);
+        const created = yield* h.ensureThread({
+          runtimePolicy: {
+            ...policy(),
+            runtimeMode,
+            workspace: { folders: [], extraRoots: ["/repos/api/", "/repos/api?", "/repos/a*"] },
           },
-          sessionInfo({ permissions }),
-        ),
-      ]);
-      const created = yield* h.ensureThread({
-        runtimePolicy: {
-          ...policy("approval-required"),
-          workspace: { folders: [], extraRoots: ["/repos/api/", "/repos/api?", "/repos/a*"] },
-        },
-      });
-      assert.equal(created.currentProviderThread().nativeThreadRef?.nativeId, SESSION);
-    }),
+        });
+        assert.equal(created.currentProviderThread().nativeThreadRef?.nativeId, SESSION);
+      }),
   );
 
   it.effect.each([

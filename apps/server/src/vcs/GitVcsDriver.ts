@@ -1953,7 +1953,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             ),
           );
         yield* stageFiles([]).pipe(
-          // Git 2.43-2.56.1 under batch fsync loses a big file's pack when a loose object precedes it.
+          // Under batch fsync, Git 2.43 through at least 2.56.1 loses a big file's pack when a
+          // loose object precedes it.
           Effect.catchTags({
             VcsProcessExitError: (error) =>
               batchFsync ? stageFiles([], false, perObjectFsync) : Effect.fail(error),

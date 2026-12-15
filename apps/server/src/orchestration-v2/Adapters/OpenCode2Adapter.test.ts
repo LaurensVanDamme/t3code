@@ -1886,6 +1886,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     () =>
       Effect.gen(function* () {
         const child = "ses_f0e5aa64cffelFnoQRL0DAA9BH";
+        const next = "ses_next00000000000000000000";
+        const granted = rule("shell", "echo *", "allow");
         const { thread } = yield* openResumed(
           [
             ...promptSeq(),
@@ -1903,13 +1905,16 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             ev("permission.asked", shellAsk),
             ...req("session.update", {
               sessionID: SESSION,
-              permissions: [
-                ...supervisedRules.slice(0, 3),
-                rule("shell", "echo *", "allow"),
-                ...supervisedRules.slice(3),
-              ],
+              permissions: [...supervisedRules.slice(0, 3), granted, ...supervisedRules.slice(3)],
             }),
             ...permReply(shellAsk.id),
+            // A new subagent keeps the session's allows, and attaching it writes nothing more.
+            ...subagentStart(SESSION, "call-next", next, "Next").slice(0, -1),
+            ...req("session.update", {
+              sessionID: next,
+              permissions: [...supervisedRules.slice(0, 3), granted, ...mcpRules],
+            }),
+            ...subagentStart(SESSION, "call-next", next, "Next").slice(-1),
             ev("form.created", {
               form: {
                 id: colorForm.id,
@@ -2382,36 +2387,48 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
-  it.effect("reads native rules again after OpenCode reloads its agents", () =>
-    Effect.gen(function* () {
-      const { thread } = yield* openResumed([
-        ...promptSeq(),
-        {
+  it.effect.each(["agent.updated", "config.updated"] as const)(
+    "reads native rules again after OpenCode reports %s for their directory",
+    (type) =>
+      Effect.gen(function* () {
+        const reload = (directory: string): ProviderReplayEntry => ({
           type: "emit_inbound",
           frame: {
             type: "sdk.event",
-            event: { id: "evt_agentupdated", created: 1, type: "agent.updated", data: {} },
+            event: {
+              id: `evt_reload${directory.length}`,
+              created: 1,
+              type,
+              location: { directory },
+              data: {},
+            },
           },
-        },
-        execOk(),
-        ...dirModels(WORK),
-        ...req("agent.list", "<any>", {
-          ...agentList,
-          data: agentList.data.map((agent) => ({
-            ...agent,
-            permissions: [...agent.permissions, rule("shell", "*", "deny")],
-          })),
-        }),
-        ...req("session.update", {
-          sessionID: SESSION,
-          permissions: [t3Rules[0], rule("shell", "*", "deny"), ...mcpRules],
-        }),
-        ...promptSeq(),
-        execOk(),
-      ]);
-      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
-      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
-    }),
+        });
+        const { thread } = yield* openResumed([
+          ...promptSeq(),
+          reload("/work/elsewhere"),
+          execOk(),
+          ...promptSeq(),
+          reload(WORK),
+          execOk(),
+          ...dirModels(WORK),
+          ...req("agent.list", "<any>", {
+            ...agentList,
+            data: agentList.data.map((agent) => ({
+              ...agent,
+              permissions: [...agent.permissions, rule("shell", "*", "deny")],
+            })),
+          }),
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [t3Rules[0], rule("shell", "*", "deny"), ...mcpRules],
+          }),
+          ...promptSeq(),
+          execOk(),
+        ]);
+        for (const _ of [1, 2, 3])
+          assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      }),
   );
 
   it.effect.each([200, 503] as const)(

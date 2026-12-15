@@ -132,6 +132,10 @@ export const sourceControlMediaResponse = Effect.fn(
   }
   const upstreamType =
     response.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  // A sign-in page stands in for media the server could not read, as when it holds no credential.
+  if (upstreamType === "text/html") {
+    return HttpServerResponse.redirect(asset.url, { status: 302, headers });
+  }
   const contentType = MEDIA_CONTENT_TYPE_PATTERN.test(upstreamType)
     ? upstreamType
     : Option.getOrElse(Mime.getType(media.fileName), () => "").toLowerCase();

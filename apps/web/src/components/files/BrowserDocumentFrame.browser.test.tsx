@@ -113,7 +113,7 @@ describe("HtmlRenderDocument", () => {
     expect(onContentHeight).toHaveBeenCalledTimes(1);
   });
 
-  it("reports the page's text selection to the host only while the frame has focus", async () => {
+  it("reports the page's text selection to the host only while the frame has focus and recent input", async () => {
     const html = injectHtmlRenderBootstrap(`<!doctype html>
       <div id="quote-box" style="height: 30px; overflow: auto">
         <p id="quote" style="margin: 0">Quoted words</p>
@@ -190,6 +190,17 @@ describe("HtmlRenderDocument", () => {
     await post("select");
     expect(selections).toEqual([]);
     await post("collapse");
+    // A focused page's own selection still needs the reader's recent input.
+    frame.focus();
+    const beforeInactive = selections.length;
+    {
+      using _inactive = vi
+        .spyOn(navigator.userActivation, "isActive", "get")
+        .mockReturnValue(false);
+      await post("select");
+    }
+    expect(selections.slice(beforeInactive)).toEqual([]);
+    await post("collapse");
 
     // Drag selection emits once on release with coordinates clamped to the frame.
     const beforeDrag = selections.length;
@@ -220,7 +231,7 @@ describe("HtmlRenderDocument", () => {
     const countDuringDrag = selections.length;
     await post("select");
     expect(selections).toHaveLength(countDuringDrag);
-    screen.getByRole("button", { name: "Outside" }).element().focus();
+    await userEvent.click(screen.getByRole("button", { name: "Outside" }));
     frame.focus();
     await post("collapse");
     await post("select");

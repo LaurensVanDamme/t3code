@@ -476,8 +476,8 @@ export function HtmlRenderDocument(props: {
     onFullscreenChange?.(true);
     return () => onFullscreenChange?.(false);
   }, [expandedImage, onFullscreenChange]);
-  // Links, keys and images require frame focus and recent reader activity: a page can take
-  // focus by script, so this blocks opens on load, though not a page that waits for the
+  // Links, keys, images and selections require frame focus and recent reader activity: a page
+  // can take focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
     const height = readHtmlRenderContentHeight(event.data);
@@ -485,11 +485,18 @@ export function HtmlRenderDocument(props: {
       props.onContentHeight?.(height);
       return;
     }
-    // A selection only shows Cite, and nothing reaches the composer until the reader clicks it,
-    // so it skips the activation check: long drags and touch selection outlast that activation.
+    const view = frame.ownerDocument.defaultView ?? window;
+    // Without the activation check a page could place Cite under the cursor with any text at any
+    // time. A drag held past the activation window (about 5 s in Chromium) loses Cite.
     const selection = readHtmlRenderSelection(event.data);
     if (selection !== undefined) {
-      if (selection !== null && frame.ownerDocument.activeElement !== frame) return;
+      if (
+        selection !== null &&
+        (frame.ownerDocument.activeElement !== frame ||
+          view.navigator.userActivation?.isActive === false)
+      ) {
+        return;
+      }
       const detail =
         selection === null
           ? null
@@ -507,7 +514,6 @@ export function HtmlRenderDocument(props: {
       if (expandedImage === null) props.onUnhandledEscape?.();
       return;
     }
-    const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {

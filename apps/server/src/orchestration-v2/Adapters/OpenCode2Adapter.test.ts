@@ -463,6 +463,9 @@ type ResumedOpts = ReplayOpts & {
   readonly pendingBackgroundTasks?: OrchestrationV2ProviderThread["pendingBackgroundTasks"];
   readonly goal?: OrchestrationV2ProviderThread["goal"];
   readonly supervised?: boolean;
+  readonly auto?: boolean;
+  /** OpenCode's parent session, as for a subagent's session restored after a restart. */
+  readonly parentID?: string;
   readonly agents?: typeof agentList;
 };
 
@@ -486,13 +489,17 @@ const openResumed = Effect.fn("openResumed")(function* (
   const harness = yield* openHarness(
     [
       ...opening,
-      ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
+      ...reqData(
+        "session.get",
+        { sessionID: SESSION },
+        sessionInfo(opts?.parentID === undefined ? {} : { parentID: opts.parentID }),
+      ),
       ...openRequests(),
       ...(opts?.version === "2.2.5" || opts?.version === "2.2.6"
         ? req("rpc.call", "<any>", { output: null })
         : []),
       ...req("agent.list", "<any>", opts?.agents ?? agentList),
-      ...(opts?.supervised
+      ...(opts?.supervised || opts?.auto
         ? req("session.update", { sessionID: SESSION, permissions: supervisedRules })
         : []),
       ...(opts?.shellRecovery ??
@@ -516,7 +523,9 @@ const openResumed = Effect.fn("openResumed")(function* (
     threadId,
     title: TITLE,
     modelSelection: bigPickle,
-    runtimePolicy: policy(opts?.supervised ? "approval-required" : "full-access"),
+    runtimePolicy: opts?.auto
+      ? { ...policy(), runtimeMode: "auto" as const }
+      : policy(opts?.supervised ? "approval-required" : "full-access"),
     existingProviderThread,
   });
   return { harness, thread, session: harness.session };
@@ -1498,6 +1507,21 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           "completed",
         );
       }),
+  );
+
+  it.effect("keeps a subagent session restored in Auto off its agent's native allows", () =>
+    // After a restart only OpenCode's parentID marks the session as a subagent's.
+    openResumed([], {
+      auto: true,
+      parentID: "ses_parent",
+      agents: {
+        ...agentList,
+        data: agentList.data.map((agent) => ({
+          ...agent,
+          permissions: [...agent.permissions, rule("shell", "*", "allow")],
+        })),
+      },
+    }),
   );
 
   it.effect(

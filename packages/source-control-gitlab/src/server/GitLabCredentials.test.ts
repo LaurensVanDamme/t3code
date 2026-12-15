@@ -10,9 +10,15 @@ import * as GitLabCredentials from "./GitLabCredentials.ts";
 
 /**
  * A scripted glab: `config get <key> --host <host>` reads `config`, `api` refreshes, and
- * `auth status` prints `status`.
+ * `auth status` prints `status`, by default a login for every host in `config`.
  */
-function harness(config: Record<string, Record<string, string>>, refreshed?: string, status = "") {
+function harness(
+  config: Record<string, Record<string, string>>,
+  refreshed?: string,
+  status = Object.keys(config)
+    .map((host) => `${host}\n  ✓ Logged in to ${host} as user\n`)
+    .join(""),
+) {
   const runs: Array<SourceControlHost.SourceControlProcessInput> = [];
   const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
     Effect.sync(() => {
@@ -44,6 +50,7 @@ describe("GitLabCredentials", () => {
     return Effect.gen(function* () {
       expect(yield* token("GitLab.Example.com")).toEqual(Option.some("stored"));
       expect(runs.map((input) => input.args)).toEqual([
+        ["auth", "status", "--all"],
         ["config", "get", "token", "--host", "gitlab.example.com"],
         ["config", "get", "is_oauth2", "--host", "gitlab.example.com"],
         ["config", "get", "token", "--host", "gitlab.example.com"],
@@ -54,19 +61,24 @@ describe("GitLabCredentials", () => {
       }
       // Cached: a second read asks glab nothing.
       yield* token("gitlab.example.com");
-      expect(runs).toHaveLength(3);
+      expect(runs).toHaveLength(4);
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("reads the login whose api_host is the host, and nothing for other hosts", () => {
-    const { layer } = harness(
+    const { layer, runs } = harness(
       { "gitlab-ssh.example.com": { token: "aliased" } },
       undefined,
       "gitlab-ssh.example.com\n  ✓ REST API Endpoint: https://gitlab.example.com/api/v4/\n",
     );
     return Effect.gen(function* () {
       expect(yield* token("gitlab.example.com")).toEqual(Option.some("aliased"));
-      expect(yield* token("attacker.example")).toEqual(Option.none());
+      // A host from a merge request body that glab has no login for asks glab nothing.
+      const spawned = runs.length;
+      for (const host of ["attacker.example", "other.attacker.example"]) {
+        expect(yield* token(host)).toEqual(Option.none());
+      }
+      expect(runs).toHaveLength(spawned);
     }).pipe(Effect.provide(layer));
   });
 

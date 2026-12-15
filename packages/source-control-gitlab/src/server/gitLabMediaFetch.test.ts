@@ -25,6 +25,10 @@ function fetchWith(
       run: (input) =>
         Effect.sync(() => {
           const [command, , key] = input.args;
+          if (command === "auth" && token !== null)
+            return TestSourceControlHost.processOutput(
+              "gitlab.example.com\n  ✓ Logged in to gitlab.example.com as user\n",
+            );
           if (command === "config" && key === "is_oauth2") lookups++;
           if (command !== "config" || key !== "token" || token === null)
             return TestSourceControlHost.processOutput("");

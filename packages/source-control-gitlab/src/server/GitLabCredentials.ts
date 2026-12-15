@@ -12,7 +12,7 @@ import * as SourceControlHost from "@t3tools/source-control-core/server/SourceCo
 
 import { parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
 
-/** How long a token is reused before `glab` is asked again. */
+/** How long a token, or the list of hosts glab holds a login for, is reused. */
 const TOKEN_TTL = Duration.minutes(5);
 /** A missing login is asked again soon, so a fresh `glab auth login` applies. */
 const MISSING_TTL = Duration.seconds(10);
@@ -61,8 +61,11 @@ export const make = Effect.gen(function* () {
 
   const storedToken = (host: string) => glab(["config", "get", "token", "--host", host]);
 
-  /** The login whose `api_host` is `host`, as a login stored under an SSH alias has. */
-  const aliasFor = Effect.fn("GitLabCredentials.aliasFor")(function* (host: string) {
+  /**
+   * The hosts glab holds a login for, with their `api_host`. Anyone can write a URL on any host into
+   * a merge request, so a host missing here spawns nothing and gets no token.
+   */
+  const knownHosts = Effect.fn("GitLabCredentials.knownHosts")(function* () {
     // glab 1.79+ lists every host only with `--all`; older glab rejects the flag.
     for (const args of [
       ["auth", "status", "--all"],
@@ -70,10 +73,18 @@ export const make = Effect.gen(function* () {
     ]) {
       const output = yield* run(args, 30_000);
       const hosts = parseGitLabAuthStatusHosts(`${output.stdout}\n${output.stderr}`);
-      if (hosts.length > 0) return hosts.find((entry) => entry.apiHost === host)?.host;
+      if (hosts.length > 0) return hosts;
     }
-    return undefined;
+    return [];
   });
+  const hostTable = yield* Cache.makeWith(
+    (_: "hosts") => knownHosts().pipe(Effect.orElseSucceed(() => [])),
+    {
+      capacity: 1,
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value.length > 0 ? TOKEN_TTL : MISSING_TTL,
+    },
+  );
 
   const login = Effect.fn("GitLabCredentials.login")(function* (host: string) {
     if ((yield* storedToken(host)) === "") return Option.none();
@@ -86,10 +97,18 @@ export const make = Effect.gen(function* () {
   });
 
   const lookup = Effect.fn("GitLabCredentials.lookup")(function* (host: string) {
-    const token = yield* login(host);
-    if (Option.isSome(token)) return token;
-    const alias = yield* aliasFor(host);
-    return alias === undefined || alias === host ? Option.none() : yield* login(alias);
+    const hosts = yield* Cache.get(hostTable, "hosts");
+    // The login stored under the host itself, else one whose `api_host` is the host, as a login
+    // stored under an SSH alias has.
+    for (const entry of [
+      hosts.find((known) => known.host === host),
+      hosts.find((known) => known.host !== host && known.apiHost === host),
+    ]) {
+      if (entry === undefined) continue;
+      const token = yield* login(entry.host);
+      if (Option.isSome(token)) return token;
+    }
+    return Option.none();
   });
 
   const cache = yield* Cache.makeWith(

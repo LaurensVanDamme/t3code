@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCredentials from "./GitLabCredentials.ts";
 import * as GitLabMediaFetch from "./gitLabMediaFetch.ts";
@@ -37,7 +38,10 @@ function fetchWith(
     },
   });
   const layer = Layer.merge(
-    GitLabCredentials.layer.pipe(Layer.provide(glab)),
+    GitLabCredentials.layer.pipe(
+      Layer.provide(glab),
+      Layer.provide(Layer.succeed(HostProcess.Environment, {})),
+    ),
     Layer.succeed(
       HttpClient.HttpClient,
       HttpClient.make((request) => {

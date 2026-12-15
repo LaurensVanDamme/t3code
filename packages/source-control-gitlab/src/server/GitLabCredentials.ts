@@ -10,6 +10,7 @@ import * as Redacted from "effect/Redacted";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
+import * as GitLabCli from "./GitLabCli.ts";
 import { parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
 
 /** How long a token, or the list of hosts glab holds a login for, is reused. */
@@ -44,6 +45,10 @@ export class GitLabCredentials extends Context.Service<
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
+  const environment = yield* HostProcess.Environment;
+  // As in GitLabCli, an environment token is the login for glab's default host only.
+  const environmentHost = GitLabCli.defaultHost(environment);
+  const environmentToken = GitLabCli.environmentToken(environment);
 
   const run = (args: ReadonlyArray<string>, timeoutMs = 10_000) =>
     process.run({
@@ -121,7 +126,12 @@ export const make = Effect.gen(function* () {
   );
 
   return GitLabCredentials.of({
-    get: Effect.fn("GitLabCredentials.get")((host) => Cache.get(cache, host.trim().toLowerCase())),
+    get: Effect.fn("GitLabCredentials.get")((host) => {
+      const normalized = host.trim().toLowerCase();
+      return environmentToken !== undefined && normalized === environmentHost
+        ? Effect.succeedSome(Redacted.make(environmentToken))
+        : Cache.get(cache, normalized);
+    }),
     invalidate: Effect.fn("GitLabCredentials.invalidate")((host) =>
       Cache.invalidate(cache, host.trim().toLowerCase()),
     ),

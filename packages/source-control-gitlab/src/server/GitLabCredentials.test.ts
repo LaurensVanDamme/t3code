@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCredentials from "./GitLabCredentials.ts";
@@ -18,6 +19,7 @@ function harness(
   status = Object.keys(config)
     .map((host) => `${host}\n  ✓ Logged in to ${host} as user\n`)
     .join(""),
+  environment: NodeJS.ProcessEnv = {},
 ) {
   const runs: Array<SourceControlHost.SourceControlProcessInput> = [];
   const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
@@ -34,6 +36,7 @@ function harness(
     });
   const layer = GitLabCredentials.layer.pipe(
     Layer.provide(TestSourceControlHost.layer({ process: { run } })),
+    Layer.provide(Layer.succeed(HostProcess.Environment, environment)),
   );
   return { layer, runs };
 }
@@ -79,6 +82,19 @@ describe("GitLabCredentials", () => {
         expect(yield* token(host)).toEqual(Option.none());
       }
       expect(runs).toHaveLength(spawned);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("answers only glab's default host with the environment token", () => {
+    const { layer, runs } = harness({ "gitlab.com": { token: "stored" } }, undefined, undefined, {
+      GITLAB_TOKEN: "from-env",
+      GITLAB_HOST: "https://gitlab.example.com",
+    });
+    return Effect.gen(function* () {
+      expect(yield* token("gitlab.example.com")).toEqual(Option.some("from-env"));
+      expect(runs).toEqual([]);
+      expect(yield* token("gitlab.com")).toEqual(Option.some("stored"));
+      expect(yield* token("attacker.example")).toEqual(Option.none());
     }).pipe(Effect.provide(layer));
   });
 

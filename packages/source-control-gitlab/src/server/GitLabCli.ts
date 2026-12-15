@@ -507,8 +507,11 @@ export const WITHOUT_ENVIRONMENT_TOKEN = Object.fromEntries(
   ENVIRONMENT_TOKEN_VARIABLES.map((name) => [name, ""]),
 );
 
+export const environmentToken = (environment: NodeJS.ProcessEnv) =>
+  ENVIRONMENT_TOKEN_VARIABLES.map((name) => environment[name]?.trim()).find(Boolean);
+
 export const hasEnvironmentToken = (environment: NodeJS.ProcessEnv) =>
-  ENVIRONMENT_TOKEN_VARIABLES.some((name) => environment[name]?.trim());
+  environmentToken(environment) !== undefined;
 
 export const defaultHost = (environment: NodeJS.ProcessEnv) =>
   hostOf(environment.GITLAB_HOST?.trim() || "gitlab.com");

@@ -463,6 +463,7 @@ type ResumedOpts = ReplayOpts & {
   readonly pendingBackgroundTasks?: OrchestrationV2ProviderThread["pendingBackgroundTasks"];
   readonly goal?: OrchestrationV2ProviderThread["goal"];
   readonly supervised?: boolean;
+  readonly agents?: typeof agentList;
 };
 
 const openHarness = Effect.fn("openHarness")(function* (
@@ -490,7 +491,7 @@ const openResumed = Effect.fn("openResumed")(function* (
       ...(opts?.version === "2.2.5" || opts?.version === "2.2.6"
         ? req("rpc.call", "<any>", { output: null })
         : []),
-      ...req("agent.list", "<any>", agentList),
+      ...req("agent.list", "<any>", opts?.agents ?? agentList),
       ...(opts?.supervised
         ? req("session.update", { sessionID: SESSION, permissions: supervisedRules })
         : []),
@@ -1455,25 +1456,39 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
-  it.effect("updates a running background subagent's policy on mode change", () =>
-    Effect.gen(function* () {
-      const { thread } = yield* openResumed([
-        ...bgLaunch(CHILD),
-        execOk(),
-        ...req("session.update", { sessionID: SESSION, permissions: supervisedRules }),
-        ...req("session.update", {
-          sessionID: CHILD,
-          permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
-        }),
-        ...promptSeq(),
-        execOk(),
-      ]);
-      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
-      assert.equal(
-        (yield* thread.turn("hi", { runtimePolicy: policy("approval-required") })).terminal.status,
-        "completed",
-      );
-    }),
+  it.effect.each(["approval-required", "auto"] as const)(
+    "updates a running background subagent's policy on mode change to %s",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        // Built-in subagents ship their own allows; Auto must not replay them over T3's asks.
+        const general = {
+          ...agentList.data[0]!,
+          id: "general",
+          name: "General",
+          mode: "subagent",
+          permissions: [rule("*", "*", "deny"), rule("shell", "*", "allow")],
+        };
+        const { thread } = yield* openResumed(
+          [
+            ...bgLaunch(CHILD),
+            execOk(),
+            ...req("session.update", { sessionID: SESSION, permissions: supervisedRules }),
+            ...req("session.update", {
+              sessionID: CHILD,
+              permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
+            }),
+            ...promptSeq(),
+            execOk(),
+          ],
+          { agents: { ...agentList, data: [...agentList.data, general] } },
+        );
+        assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+        assert.equal(
+          (yield* thread.turn("hi", { runtimePolicy: { ...policy(), runtimeMode } })).terminal
+            .status,
+          "completed",
+        );
+      }),
   );
 
   it.effect(

@@ -381,6 +381,8 @@ interface ThreadState {
   policy: RulesPolicy;
   readonly grants: Array<Rule>;
   readonly calls: Map<string, SubagentCall>;
+  /** OpenCode's parent session; unlike `subagent`, known for a child resumed after a restart. */
+  parentSessionId: string | undefined;
   subagent:
     | {
         call: SubagentCall;
@@ -1133,6 +1135,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       policy: input.runtimePolicy,
       grants: [],
       calls: new Map(),
+      parentSessionId: undefined,
       subagent,
       wakes: [],
       reports: new Map(),
@@ -4442,16 +4445,23 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const rulesFor = Effect.fnUntraced(function* (
-      thread: Pick<ThreadState, "directory" | "agent" | "grants">,
+      thread: Pick<ThreadState, "directory" | "agent" | "grants" | "subagent" | "parentSessionId">,
       policy: RulesPolicy,
       appThreadId: string | null,
       registered: ReadonlyArray<{ readonly name: string }> = [],
     ) {
       const plan = policy.interactionMode === "plan";
+      // Built-in subagents ship their own allows (explore runs any shell), so Auto replays only a
+      // root agent's rules; Full access keeps every agent's denies.
+      const replay =
+        policy.runtimeMode === "full-access" ||
+        (policy.runtimeMode === "auto" &&
+          thread.subagent === undefined &&
+          thread.parentSessionId === undefined);
       const nativeRules = yield* rulesForAgents(thread.directory, [thread.agent]);
       const paths = plan
         ? planPaths(yield* rulesForAgents(thread.directory, [thread.agent, "plan"]))
-        : policy.runtimeMode === "auto" || policy.runtimeMode === "full-access"
+        : replay
           ? []
           : agentPaths(nativeRules);
       const tools =
@@ -4467,7 +4477,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         prefix === undefined ? [] : servers.map((server) => `${prefix}-${server.name}`);
       return sessionRules(
         policy,
-        nativeSessionRules(nativeRules, policy),
+        replay ? nativeSessionRules(nativeRules, policy) : [],
         paths,
         policy.runtimeMode === "full-access" ? [] : thread.grants,
         appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
@@ -4510,6 +4520,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         readonly agent?: string | undefined;
         readonly title?: string | undefined;
         readonly permissions?: ReadonlyArray<Rule> | undefined;
+        readonly parentID?: string | undefined;
       },
       directory: string,
     ) => {
@@ -4522,6 +4533,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         existing.agent = native.agent ?? existing.agent;
         existing.title = native.title;
         existing.rules = native.permissions;
+        existing.parentSessionId = native.parentID ?? existing.parentSessionId;
         return existing;
       }
       const state = newThreadState(native.id, providerThread, directory, undefined);
@@ -4529,6 +4541,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       state.agent = native.agent ?? state.agent;
       state.title = native.title;
       state.rules = native.permissions;
+      state.parentSessionId = native.parentID;
       threads.set(native.id, state);
       return state;
     };
@@ -5419,7 +5432,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const directory = threadInput.runtimePolicy.cwd ?? host.paths.cwd;
           const policy = threadInput.runtimePolicy;
           const permissions = yield* rulesFor(
-            { directory, agent: "build", grants: [] },
+            {
+              directory,
+              agent: "build",
+              grants: [],
+              subagent: undefined,
+              parentSessionId: undefined,
+            },
             policy,
             threadInput.threadId,
           );

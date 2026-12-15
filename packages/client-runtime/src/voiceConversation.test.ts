@@ -162,12 +162,17 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
     conversation.captureSettled("sent");
     expect(phase()).toBe("following-up");
     expect(capture.start).toHaveBeenCalledTimes(3);
+    // Echo right after a send is not a follow-up: that needs speech loud enough to talk over a reply.
+    levels(0.2, 8);
+    expect(phase()).toBe("following-up");
+    // A turn that ends without anything to speak while the window is open is listened to after it.
+    turn();
     vi.advanceTimersByTime(followUpMs);
     expect(capture.cancel).toHaveBeenCalledTimes(2);
-    expect(cue).toHaveBeenCalledTimes(3);
-    expect(phase()).toBe("waiting");
+    expect(cue).toHaveBeenCalledTimes(4);
+    expect(cue).toHaveBeenLastCalledWith("listen");
+    expect(phase()).toBe("listening");
 
-    turn();
     levels(0.5, 4);
     levels(0.01, silenceMs / 50);
     expect(phase()).toBe("sending");
@@ -175,8 +180,19 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
     expect(phase()).toBe("listening");
     expect(capture.start).toHaveBeenCalledTimes(5);
     expect(cue).toHaveBeenCalledTimes(4);
-    conversation.dispose();
+
+    // A send that never settles gives up instead of leaving the conversation stuck.
+    levels(0.5, 4);
+    levels(0.01, silenceMs / 50);
+    expect(phase()).toBe("sending");
+    vi.runOnlyPendingTimers();
     expect(capture.cancel).toHaveBeenCalledTimes(3);
+    expect(phase()).toBe("waiting");
+
+    turn();
+    expect(phase()).toBe("listening");
+    conversation.dispose();
+    expect(capture.cancel).toHaveBeenCalledTimes(4);
   } finally {
     vi.useRealTimers();
   }

@@ -707,14 +707,25 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         (prepared !== null &&
           (cloudProvider !== undefined ||
             (status?.prepared === prepared && status.value?.supported !== false)));
+  // A press that records right away, without first-run setup, consent or a model download.
+  const recordsOnPress =
+    destinationSession !== null &&
+    !setup.downloading &&
+    (rawAudio ||
+      onDevice ||
+      cloudProvider !== undefined ||
+      (currentStatus?.supported === true && currentStatus.state !== "missing-model"));
   const { inline: inlineSetup, ...setupState } = setup;
+  const available =
+    (rawAudio || destinationReady) &&
+    !busyElsewhere &&
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof AudioWorkletNode !== "undefined";
   return {
-    available:
-      (rawAudio || destinationReady) &&
-      !busyElsewhere &&
-      typeof navigator !== "undefined" &&
-      Boolean(navigator.mediaDevices?.getUserMedia) &&
-      typeof AudioWorkletNode !== "undefined",
+    available,
+    /** `start` would record now, so it can run without a press. */
+    canRecordNow: available && recordsOnPress && !input.disabled,
     status: currentStatus,
     transcriptionEnvironmentId: destination.environmentId,
     transcriptionEnvironmentLabel: destination.label,
@@ -758,6 +769,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     blocksSubmission: voiceInputBlocksSubmission(state),
     freezesEditor: voiceInputBlocksSubmission(state),
     start,
+    /** This draft's dictation phase now, ahead of the next render. */
+    readPhase: useStableCallback(() =>
+      session?.ownerKey === input.ownerKey ? session.state.phase : "idle",
+    ),
     rawAudio,
     prewarm: useStableCallback(() => {
       if (rawAudio || !grantId || !prepared || cloudProvider || onDevice || state.phase !== "idle")

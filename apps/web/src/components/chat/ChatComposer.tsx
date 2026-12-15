@@ -2426,7 +2426,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerFiles.length === 0 &&
       pendingApprovals.length === 0 &&
       pendingUserInputs.length === 0 &&
-      speechInput.available &&
+      speechInput.canRecordNow &&
       !speechInput.blocksSubmission,
   });
   const showVoiceConversation =

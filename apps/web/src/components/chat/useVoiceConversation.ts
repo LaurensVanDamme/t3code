@@ -43,21 +43,30 @@ function voiceReplies(rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): Vo
 
 /**
  * The dictation a conversation asked for. `observe` reads how it ended from the dictation's phase,
- * once it has started: a capture that never starts is left to the conversation's window.
+ * once it has started; a start that leaves the dictation idle reports `notStarted`.
  */
 function createVoiceCapture(speech: {
-  readonly start: () => void;
+  readonly start: () => Promise<void>;
   readonly cancel: () => void;
   readonly phase: () => VoiceInputPhase;
+  /** The dictation's phase now, which the rendered `phase` can trail. */
+  readonly livePhase: () => VoiceInputPhase;
   readonly send: () => void;
+  readonly notStarted: () => void;
 }) {
   let armed = false;
   let active = false;
+  let starts = 0;
   return {
     start: () => {
       armed = true;
       active = false;
-      speech.start();
+      const attempt = ++starts;
+      void speech.start().finally(() => {
+        if (attempt !== starts || !armed || active || speech.livePhase() !== "idle") return;
+        armed = false;
+        speech.notStarted();
+      });
     },
     cancel: () => {
       armed = false;
@@ -112,10 +121,11 @@ export function useVoiceConversation(input: {
     start(): Promise<void>;
     cancel(): void;
     readonly state: VoiceInputState;
+    readPhase(): VoiceInputPhase;
   };
   /** Sends the composer once the dictation under way lands. */
   sendByVoice(): void;
-  /** False while the composer holds a draft, attachments or a pending request. */
+  /** False while the composer holds a draft, attachments or a pending request, or dictation cannot record. */
   canListen(): boolean;
 }) {
   const m = useMessages();
@@ -160,9 +170,10 @@ export function useVoiceConversation(input: {
   });
   const readThreadRef = useStableCallback(() => threadRef);
   const readBusy = useStableCallback(() => input.busy);
-  const startSpeech = useStableCallback(() => void speech.start());
+  const startSpeech = useStableCallback(() => speech.start());
   const cancelSpeech = useStableCallback(() => speech.cancel());
   const readSpeechPhase = useStableCallback(() => speech.state.phase);
+  const readLiveSpeechPhase = useStableCallback(() => speech.readPhase());
   const sendByVoice = useStableCallback(() => input.sendByVoice());
   const canListen = useStableCallback(() => input.canListen());
   const [{ conversation, capture }] = useState(() => {
@@ -170,7 +181,10 @@ export function useVoiceConversation(input: {
       start: startSpeech,
       cancel: cancelSpeech,
       phase: readSpeechPhase,
+      livePhase: readLiveSpeechPhase,
       send: sendByVoice,
+      // Nothing to record: the conversation waits instead.
+      notStarted: () => conversation.captureSettled("cancelled"),
     });
     const conversation = createVoiceConversation({
       prepare: (text, signal) =>

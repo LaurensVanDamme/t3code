@@ -29,6 +29,9 @@ const BARGE_IN_LEVEL = 0.25;
 const BARGE_IN_WINDOW = 8;
 const BARGE_IN_LOUD_LEVELS = 6;
 const BARGE_IN_GRACE_MS = 250;
+// What the user says is sent at this length, as in the prototype; a send that never settles gives up.
+const MAX_CAPTURE_MS = 180_000;
+const SEND_TIMEOUT_MS = 60_000;
 
 type VoiceConversationSnapshot = { readonly phase: VoiceConversationPhase };
 
@@ -88,7 +91,7 @@ export function createVoiceConversation(deps: {
     readonly cancel: () => void;
     readonly finish: () => void;
   };
-  /** False while the composer holds something voice must not send or answer. */
+  /** False while the composer holds something voice must not send or answer, or `capture` cannot record. */
   readonly canListen: () => boolean;
   readonly timings: () => { listenMs: number; followUpMs: number; silenceMs: number };
   /** Called when speech starts after a quiet moment, so other speech can stop. */
@@ -132,6 +135,15 @@ export function createVoiceConversation(deps: {
     timer = null;
   };
 
+  const after = (ms: number, run: () => void) => {
+    clearTimer();
+    // oxlint-disable-next-line effecttsgo/global-timers -- The conversation runs outside an Effect runtime.
+    timer = setTimeout(() => {
+      timer = null;
+      run();
+    }, ms);
+  };
+
   const captureOpen = () =>
     snapshot.phase === "listening" ||
     snapshot.phase === "capturing" ||
@@ -169,9 +181,27 @@ export function createVoiceConversation(deps: {
     publish(phase);
   };
 
+  const send = () => {
+    // The send settles through `captureSettled`, which clears this.
+    after(SEND_TIMEOUT_MS, () => {
+      deps.capture.cancel();
+      publish("waiting");
+      pump();
+      maybeListen();
+    });
+    publish("sending");
+    deps.capture.finish();
+  };
+
+  const capture = () => {
+    publish("capturing");
+    after(MAX_CAPTURE_MS, send);
+  };
+
   const bargeIn = () => {
     skipReplies(false);
     halt("capturing");
+    after(MAX_CAPTURE_MS, send);
     deps.capture.start();
   };
 
@@ -180,13 +210,13 @@ export function createVoiceConversation(deps: {
     clearTimer();
     deps.capture.start();
     publish(phase);
-    // oxlint-disable-next-line effecttsgo/global-timers -- The conversation runs outside an Effect runtime.
-    timer = setTimeout(() => {
-      timer = null;
+    after(ms, () => {
       deps.capture.cancel();
       publish("waiting");
       onTimeout();
-    }, ms);
+      // A turn that ended while the window was open still owes the user a turn to listen.
+      maybeListen();
+    });
   };
 
   const listen = () => openWindow("listening", deps.timings().listenMs, () => deps.cue("stop"));
@@ -311,20 +341,20 @@ export function createVoiceConversation(deps: {
         bargeIn();
         return;
       }
-      const loud = level >= SPEECH_LEVEL;
       if (snapshot.phase === "capturing") {
-        quietLevels = loud ? 0 : quietLevels + 1;
+        quietLevels = level >= SPEECH_LEVEL ? 0 : quietLevels + 1;
         if (quietLevels * LEVEL_INTERVAL_MS < deps.timings().silenceMs) return;
-        publish("sending");
-        deps.capture.finish();
+        send();
         return;
       }
       if (snapshot.phase !== "listening" && snapshot.phase !== "following-up") return;
-      recentLevels.push(loud);
-      if (recentLevels.length > SPEECH_WINDOW) recentLevels.shift();
-      if (recentLevels.filter(Boolean).length < SPEECH_LOUD_LEVELS) return;
-      clearTimer();
-      publish("capturing");
+      // Right after a send, echo or room noise must not add to it, so a follow-up needs barge-in speech.
+      const strict = snapshot.phase === "following-up";
+      const loudLevels = strict ? BARGE_IN_LOUD_LEVELS : SPEECH_LOUD_LEVELS;
+      recentLevels.push(level >= (strict ? BARGE_IN_LEVEL : SPEECH_LEVEL));
+      if (recentLevels.length > (strict ? BARGE_IN_WINDOW : SPEECH_WINDOW)) recentLevels.shift();
+      if (recentLevels.filter(Boolean).length < loudLevels) return;
+      capture();
     },
     /** How the capture the conversation started ended. */
     captureSettled(outcome: VoiceCaptureOutcome) {
@@ -348,6 +378,7 @@ export function createVoiceConversation(deps: {
       }
       publish("waiting");
       pump();
+      maybeListen();
     },
     /**
      * The user sent a message: stop speaking. The replies so far are never read again, even one

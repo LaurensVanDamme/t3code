@@ -28,7 +28,7 @@ Do the same again to end it. It runs in one thread at a time; starting it in ano
 
 While it listens, the composer is recording, just as with dictation. Press `Esc` to stop listening.
 
-It only listens when the composer is empty and no approval or question from the agent is waiting. Answer those as usual; it listens again after the next reply.
+It only listens when the composer is empty and no approval or question from the agent is waiting. Answer those as usual; it listens again after the next reply. It also waits until dictation can record right away: if the microphone button still has setup to finish, such as a model download, press it once first.
 
 ## Interrupting
 

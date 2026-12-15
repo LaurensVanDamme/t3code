@@ -334,6 +334,8 @@ it.each([["nothing is configured", {}]])(
     await using screen = await render(<Probe />);
     // The composer mic and the dictation shortcut both gate on this.
     expect(mocks.voice.available).toBe(true);
+    // Voice conversation must not open setup without a press.
+    expect(mocks.voice.canRecordNow).toBe(false);
     await act(() => mocks.voice.start());
     expect(screen.router?.state.location).toMatchObject({
       pathname: "/settings/voice",
@@ -354,6 +356,7 @@ it.each([true])(
     mocks.settings = { speechSilenceFiltering };
     await using _screen = await render(<Probe />);
     expect(mocks.voice.transcriptionEnvironmentId).toBe("env-a");
+    expect(mocks.voice.canRecordNow).toBe(true);
     await act(() => mocks.voice.start());
     expect(mocks.voice.state.phase).toBe("recording");
     await act(() => mocks.voice.stop());

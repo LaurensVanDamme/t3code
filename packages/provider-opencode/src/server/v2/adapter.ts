@@ -2515,9 +2515,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* emit({ type: "app_thread.created", driver, appThread });
       yield* emitProviderThread(child);
       yield* emitSubagent(call);
+      const policy = rootOf(call.state).policy;
       // Reused child sessions may retain old mode rules; refresh policy as soon as the call identifies them.
-      if (info === undefined) {
-        yield* writeRules(child, rootOf(call.state).policy).pipe(
+      // A new child starts from a copy of its caller's session rules, which in Auto replay the root
+      // agent's native allows over the child agent's own rules. Keep the copied session grants.
+      if (info === undefined || policy.runtimeMode === "auto") {
+        if (info !== undefined) child.grants.push(...call.state.grants);
+        yield* writeRules(child, policy).pipe(
           Effect.timeout(REQUEST_REPLY_TIMEOUT),
           Effect.ignore({ log: true }),
         );

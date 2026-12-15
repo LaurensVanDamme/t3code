@@ -467,6 +467,8 @@ type ResumedOpts = ReplayOpts & {
   /** OpenCode's parent session, as for a subagent's session restored after a restart. */
   readonly parentID?: string;
   readonly agents?: typeof agentList;
+  /** The resumed session's rules, when the agents' native rules change them. */
+  readonly rules?: ReadonlyArray<ReturnType<typeof rule>>;
 };
 
 const openHarness = Effect.fn("openHarness")(function* (
@@ -500,7 +502,7 @@ const openResumed = Effect.fn("openResumed")(function* (
         : []),
       ...req("agent.list", "<any>", opts?.agents ?? agentList),
       ...(opts?.supervised || opts?.auto
-        ? req("session.update", { sessionID: SESSION, permissions: supervisedRules })
+        ? req("session.update", { sessionID: SESSION, permissions: opts.rules ?? supervisedRules })
         : []),
       ...(opts?.shellRecovery ??
         (opts?.version === undefined
@@ -1521,6 +1523,35 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           permissions: [...agent.permissions, rule("shell", "*", "allow")],
         })),
       },
+    }),
+  );
+
+  it.effect("keeps a new subagent in Auto off its parent's native allows", () =>
+    Effect.gen(function* () {
+      // OpenCode copies the parent's session rules into a new child, after the child agent's own.
+      const allow = rule("shell", "*", "allow");
+      const { thread } = yield* openResumed(
+        [
+          ...bgLaunch(CHILD),
+          ...req("session.update", {
+            sessionID: CHILD,
+            permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
+          }),
+          execOk(),
+        ],
+        {
+          auto: true,
+          rules: [...supervisedRules.slice(1, 3), ...buildPaths, allow, ...mcpRules],
+          agents: {
+            ...agentList,
+            data: agentList.data.map((agent) => ({
+              ...agent,
+              permissions: [...agent.permissions, allow],
+            })),
+          },
+        },
+      );
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
     }),
   );
 

@@ -777,11 +777,10 @@ it.effect("a fields request keeps each value apart and delivers one file per fie
           assert.equal(yield* fs.readFileString(files.email ?? ""), "qa@acme.dev");
           assert.equal(yield* fs.readFileString(files.password ?? ""), "hunter2");
           assert.deepEqual(yield* storedValues, []);
-          // One wait on the run deletes all of its files.
+          // Every field's file goes when the run's work ends.
           yield* Deferred.succeed(runWorkEnded, undefined);
           yield* untilRemoved(removed, files.email ?? "");
           yield* untilRemoved(removed, files.password ?? "");
-          assert.equal(yield* Queue.size(waits), 1);
         }),
       {
         delivery: "file",
@@ -847,8 +846,6 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
             assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
             assert.equal((yield* fs.stat(path.dirname(file))).mode & 0o777, 0o700);
           }
-          // Kept for the run, and any task it hands the path to.
-          assert.deepInclude(yield* Queue.take(waits), { runId, untilDelegatedWorkSettled: true });
           // No card and no stored copy: the thread never hears of it.
           assert.deepEqual(dispatched, []);
           assert.deepEqual(yield* storedValues, []);

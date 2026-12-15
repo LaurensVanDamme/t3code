@@ -53,6 +53,12 @@ const decodeStored = Schema.decodeUnknownOption(StoredSecret);
 type SecretRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "secret_request" }>;
 /** `undefined` names the value of a request without fields. */
 type FieldName = string | undefined;
+/** The run a delivered file belongs to; the file lasts until that run's work ends. */
+type FileRun = {
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+};
 const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
   item.fields?.map((field) => field.name) ?? [undefined];
 
@@ -188,10 +194,7 @@ const make = Effect.gen(function* () {
   const runFiles = new Map<string, Set<string>>();
   const expiries = yield* FiberSet.make();
   /** Deletes `file` once the run that received it, and the work it delegated, has ended. */
-  const expireWithRun = (
-    file: string,
-    run: { readonly projectId: ProjectId; readonly threadId: ThreadId; readonly runId: RunId },
-  ) =>
+  const expireWithRun = (file: string, run: FileRun) =>
     Effect.suspend(() => {
       const key = `${run.threadId}\u0000${run.runId}`;
       const waiting = runFiles.get(key);
@@ -224,8 +227,15 @@ const make = Effect.gen(function* () {
           untilDelegatedWorkSettled: true,
         })
         .pipe(
-          // Deleting the thread fails the wait; its files go all the same.
-          Effect.ignoreCause({ log: "Debug" }),
+          // Deleting the thread or its project fails the wait; its files go all the same.
+          Effect.catchTags({
+            ThreadManagementThreadNotFoundError: () => Effect.void,
+            ThreadManagementRunNotFoundError: () => Effect.void,
+          }),
+          Effect.ignoreCause({
+            log: "Warn",
+            message: "Could not follow a run's work; deleting its secret files now",
+          }),
           Effect.andThen(removeRunFiles),
           FiberSet.run(expiries),
           Effect.asVoid,
@@ -430,7 +440,7 @@ const make = Effect.gen(function* () {
     return value;
   });
 
-  const writeSecretFile = (file: string, value: string) => {
+  const writeSecretFile = (file: string, value: string, run: FileRun) => {
     const partial = `${file}.partial`;
     return fileSystem.makeDirectory(filesDir, { recursive: true, mode: 0o700 }).pipe(
       Effect.andThen(ownsFilesDir),
@@ -449,6 +459,9 @@ const make = Effect.gen(function* () {
       ),
       Effect.andThen(fileSystem.rename(partial, file)),
       Effect.mapError((cause) => new SecretRequestError({ reason: "store_failed", cause })),
+      Effect.andThen(expireWithRun(file, run)),
+      // Stop can interrupt the MCP call; a file written but not tied to its run would stay.
+      Effect.uninterruptible,
     );
   };
 
@@ -483,11 +496,12 @@ const make = Effect.gen(function* () {
           removed ? Effect.succeed(file) : new SecretRequestError({ reason: "consume_failed" }),
         ),
       );
-      if (!(yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false)))) {
+      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) {
+        yield* expireWithRun(file, run);
+      } else {
         // The stored value goes only after the file is complete, so a failed write can retry.
-        yield* writeSecretFile(file, yield* readRef({ ref, projectId }));
+        yield* writeSecretFile(file, yield* readRef({ ref, projectId }), run);
       }
-      yield* expireWithRun(file, run);
       return yield* removeStored;
     });
     const { fields } = item;
@@ -519,10 +533,11 @@ const make = Effect.gen(function* () {
     // A retry with the same clientRequestId gets the file the first call wrote, unchanged, so a
     // command already holding that path never reads another value.
     return yield* Effect.gen(function* () {
-      if (!(yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false)))) {
-        yield* writeSecretFile(file, input.value);
+      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) {
+        yield* expireWithRun(file, input);
+      } else {
+        yield* writeSecretFile(file, input.value, input);
       }
-      yield* expireWithRun(file, input);
       return file;
     }).pipe(consumeLock.withPermits(1));
   });

@@ -475,8 +475,34 @@ describe("v2 thread shell lists", () => {
         ],
       });
 
+    const setThreads = (...list: OrchestrationV2ThreadShell[]) =>
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: list });
+    const parentWorking = () => isThreadWorking(registry.get(parent)!);
+    const stopped = {
+      ...root,
+      latestRunId: RunId.make("root-run"),
+      status: "interrupted" as const,
+    };
+    const doneSideChat = { ...sideChat, status: "completed" as const, activityRunStatus: null };
+
+    // A stopped parent stays in Working while its side chat works.
+    setThreads(stopped, sideChat);
+    expect(parentWorking()).toBe(true);
+    expect(resolveThreadListStatus(registry.get(parent)!)).toBe("working");
+    // Waiting on commands it started is still work, as in the report.
+    setThreads(stopped, {
+      ...doneSideChat,
+      pendingBackgroundTasks: [{ taskId: "build", kind: "command" as const, awaited: true }],
+    });
+    expect(parentWorking()).toBe(true);
+    setThreads({ ...stopped, status: "failed" as const }, sideChat);
+    expect(parentWorking()).toBe(false);
+    setThreads({ ...stopped, pendingGuestMessageCount: 1 }, sideChat);
+    expect(parentWorking()).toBe(false);
+
     withRequest("user_input");
     expect(registry.get(parent)?.pendingSubagentRequest).toBe("user_input");
+    expect(parentWorking()).toBe(false);
     expect(childThreadInputsTitle(registry.get(inputs))).toBe("Side chat needs input");
     expect(registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id)).toEqual([
       root.id,
@@ -516,6 +542,10 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
     expect(registry.get(sideChats).map((thread) => thread.pendingSubagentRequest)).toEqual([null]);
     expect(registry.get(inputs)).toEqual([]);
+    expect(parentWorking()).toBe(true);
+
+    setThreads(stopped, doneSideChat);
+    expect(parentWorking()).toBe(false);
     disposeSideChats();
     disposeNavigation();
     disposeInputs();
@@ -655,78 +685,6 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
     disposeInputs();
-    disposeParent();
-    registry.dispose();
-  });
-
-  it("keeps a stopped parent in Working while its side chat is still running", () => {
-    const { registry, threads, snapshotAtom } = makeHarness();
-    const root = {
-      ...v2ThreadShell,
-      latestRunId: RunId.make("root-run"),
-      status: "interrupted" as const,
-    };
-    const sideChat = {
-      ...v2ThreadShell,
-      id: ThreadId.make("side-chat"),
-      status: "running" as const,
-      activityRunStatus: "running" as const,
-      latestRunId: RunId.make("side-chat-run"),
-      activeRunId: RunId.make("side-chat-run"),
-      lineage: {
-        ...v2ThreadShell.lineage,
-        parentThreadId: root.id,
-        relationshipToParent: "fork" as const,
-        sideChat: true,
-      },
-    };
-    const parentRef = { environmentId, threadId: root.id };
-    const parent = threads.threadShellAtom(parentRef);
-    const sideChatShell = threads.threadShellAtom({ environmentId, threadId: sideChat.id });
-    const disposeParent = registry.mount(parent);
-    const disposeSideChat = registry.mount(sideChatShell);
-    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, sideChat] });
-    expect(isThreadWorking(registry.get(sideChatShell)!)).toBe(true);
-    expect(isThreadWorking(registry.get(parent)!)).toBe(true);
-    expect(resolveThreadListStatus(registry.get(parent)!)).toBe("working");
-
-    // Waiting on commands it started is still work, as in the report.
-    registry.set(snapshotAtom(environmentId), {
-      ...v2ShellSnapshot,
-      threads: [
-        root,
-        {
-          ...sideChat,
-          status: "completed" as const,
-          activityRunStatus: null,
-          activeRunId: null,
-          pendingBackgroundTasks: [{ taskId: "build", kind: "command" as const, awaited: true }],
-        },
-      ],
-    });
-    expect(isThreadWorking(registry.get(parent)!)).toBe(true);
-
-    registry.set(snapshotAtom(environmentId), {
-      ...v2ShellSnapshot,
-      threads: [{ ...root, status: "failed" as const }, sideChat],
-    });
-    expect(isThreadWorking(registry.get(parent)!)).toBe(false);
-
-    registry.set(snapshotAtom(environmentId), {
-      ...v2ShellSnapshot,
-      threads: [{ ...root, pendingGuestMessageCount: 1 }, sideChat],
-    });
-    expect(isThreadWorking(registry.get(parent)!)).toBe(false);
-
-    registry.set(snapshotAtom(environmentId), {
-      ...v2ShellSnapshot,
-      threads: [
-        root,
-        { ...sideChat, status: "completed" as const, activityRunStatus: null, activeRunId: null },
-      ],
-    });
-    expect(isThreadWorking(registry.get(parent)!)).toBe(false);
-    disposeSideChat();
     disposeParent();
     registry.dispose();
   });

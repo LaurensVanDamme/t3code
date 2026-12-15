@@ -1,4 +1,10 @@
-import type { EnvironmentId, ModelSelection, ProjectId, RuntimeMode } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  type EnvironmentId,
+  type ModelSelection,
+  type ProjectId,
+  type RuntimeMode,
+} from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "./models.ts";
 
 export type ProjectLastUsedSettingsThread = Pick<
@@ -6,7 +12,7 @@ export type ProjectLastUsedSettingsThread = Pick<
   "environmentId" | "projectId" | "modelSelection" | "runtimeMode" | "updatedAt"
 > & {
   readonly latestUserAuthoredMessageAt?: string | null;
-  readonly lineage?: Pick<EnvironmentThreadShell["lineage"], "relationshipToParent">;
+  readonly lineage?: EnvironmentThreadShell["lineage"];
 };
 
 export interface ProjectLastUsedSettings {
@@ -15,8 +21,9 @@ export interface ProjectLastUsedSettings {
 }
 
 /**
- * Settings of the project thread the user last wrote in. Subagent threads and a null
- * latestUserAuthoredMessageAt (automation only) say nothing about the user's choice.
+ * Settings of the project thread the user last wrote in. Threads kept out of thread lists
+ * (subagents, side chats, workflow steps) and a null latestUserAuthoredMessageAt (automation
+ * only) say nothing about the user's choice for a new thread.
  * Older servers omit the field; those threads rank by updatedAt, below any that carry it.
  */
 export function resolveProjectLastUsedSettings(
@@ -31,7 +38,7 @@ export function resolveProjectLastUsedSettings(
     if (
       thread.environmentId !== project.environmentId ||
       thread.projectId !== project.projectId ||
-      thread.lineage?.relationshipToParent === "subagent" ||
+      (thread.lineage !== undefined && !isListedThreadLineage(thread.lineage)) ||
       thread.latestUserAuthoredMessageAt === null
     ) {
       continue;

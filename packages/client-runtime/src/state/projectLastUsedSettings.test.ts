@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -79,14 +79,22 @@ describe("resolveProjectLastUsedSettings", () => {
     expect(settings?.modelSelection.model).toBe("newer");
   });
 
-  it("ignores other projects, other environments, and subagent threads", () => {
+  it("ignores other projects, other environments, and threads kept out of thread lists", () => {
     const later = { updatedAt: "2026-10-09T00:00:00.000Z" };
     const settings = resolveProjectLastUsedSettings(
       [
         thread("own"),
         thread("other-project", { ...later, projectId: ProjectId.make("project-b") }),
         thread("other-environment", { ...later, environmentId: EnvironmentId.make("env-b") }),
-        thread("subagent", { ...later, lineage: { relationshipToParent: "subagent" } }),
+        thread("side-chat", {
+          ...later,
+          lineage: {
+            parentThreadId: ThreadId.make("parent"),
+            relationshipToParent: "fork",
+            rootThreadId: ThreadId.make("parent"),
+            sideChat: true,
+          },
+        }),
       ],
       { environmentId, projectId },
     );

@@ -190,11 +190,11 @@ export function defaultNewThreadModel(
   const usable = (selection: ModelSelection | null | undefined) =>
     selection != null && findModelOption(config, options, selection) !== null ? selection : null;
   const configured = usable(settings.defaultModelSelection);
-  const projectDefault =
-    sources.defaultModelSelection === "environment" &&
-    !isManagedSettingPath(config?.managedPolicy, "defaultModelSelection")
-      ? null
-      : configured;
+  const projectDefault = sources.defaultModelSelection === "environment" ? null : configured;
+  const inherited =
+    projectDefault === null && !isManagedSettingPath(config?.managedPolicy, "defaultModelSelection")
+      ? usable(lastUsed?.modelSelection)
+      : null;
   const defaultSelection =
     configured ??
     options.find((option) => option.isDefault)?.selection ??
@@ -202,7 +202,7 @@ export function defaultNewThreadModel(
     null;
   return resolveNewThreadModelSelection({
     defaultSelection,
-    explicitSelection: projectDefault === null ? usable(lastUsed?.modelSelection) : null,
+    explicitSelection: inherited,
     fallbackSelection: config?.settings.fallbackModelSelection ?? null,
     providers: config?.providers ?? [],
     now: Date.now(),

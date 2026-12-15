@@ -23292,5 +23292,7 @@
         "stopped": "Stopped searching T3 tools"
       }
     ]
-  ]
+  ],
+  "5563872159917602": "Speak to interrupt, or type a message",
+  "95d8ff6960e1468d": "Voice conversation can't listen yet. Press the mic once to finish setting up voice input."
 }

@@ -93,6 +93,8 @@ export function createVoiceConversation(deps: {
     readonly start: (options?: { readonly preroll: boolean }) => void;
     readonly cancel: () => void;
     readonly finish: () => void;
+    /** The capture is still turning speech into text, which can take long on a slow local model. */
+    readonly transcribing: () => boolean;
   };
   /** False while the composer holds something voice must not send or answer, or `capture` cannot record. */
   readonly canListen: () => boolean;
@@ -188,14 +190,19 @@ export function createVoiceConversation(deps: {
     publish(phase);
   };
 
-  const send = () => {
-    // The send settles through `captureSettled`, which clears this.
+  // The send settles through `captureSettled`, which clears this. A transcript still being worked
+  // on gets more time; a send that was dropped, leaving the microphone recording, is given up.
+  const watchSend = () =>
     after(SEND_TIMEOUT_MS, () => {
+      if (deps.capture.transcribing()) return watchSend();
       deps.capture.cancel();
       publish("waiting");
       pump();
       maybeListen();
     });
+
+  const send = () => {
+    watchSend();
     publish("sending");
     deps.capture.finish();
   };
@@ -288,11 +295,14 @@ export function createVoiceConversation(deps: {
     void speak(run);
   };
 
-  const update = (latest: ReadonlyArray<VoiceReply>) => {
+  /** `loaded` is false while the thread's items have not loaded yet. */
+  const update = (latest: ReadonlyArray<VoiceReply>, loaded = true) => {
     if (!started) return;
+    // The first replies of a thread that loads after the start are its history.
+    const loading = historyLoading;
+    if (loaded) historyLoading = false;
     // Replies that show up before ones already known are older history loading, not new replies.
     const lastKnown = latest.findLastIndex((reply) => consumed.has(reply.id));
-    const loading = historyLoading && consumed.size === 0;
     for (const [index, reply] of latest.entries()) {
       const history = index < lastKnown || (loading && reply.done);
       const spoken = consumed.get(reply.id) ?? (history ? Infinity : 0);
@@ -320,22 +330,21 @@ export function createVoiceConversation(deps: {
     },
     /**
      * Starts with the thread's replies: finished ones are not read, a streaming one is. The same
-     * holds for the first replies to arrive when the thread has not loaded yet. In an idle thread
+     * holds for the first replies to arrive when the thread has not `loaded` yet. In an idle thread
      * it listens right away.
      */
-    start(latest: ReadonlyArray<VoiceReply>, threadBusy: boolean) {
+    start(latest: ReadonlyArray<VoiceReply>, threadBusy: boolean, loaded = true) {
       started = true;
       historyLoading = true;
       busy = threadBusy;
       replyEnded = !threadBusy;
-      update(latest);
+      update(latest, loaded);
       maybeListen();
     },
     update,
     /** Whether the thread is running a turn; a turn that ends lets the conversation listen. */
     setBusy(threadBusy: boolean) {
       if (busy === threadBusy) return;
-      if (threadBusy) historyLoading = false;
       busy = threadBusy;
       replyEnded = !threadBusy;
       maybeListen();

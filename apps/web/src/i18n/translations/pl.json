@@ -25294,5 +25294,7 @@
         "stopped": "Zatrzymano przeszukiwanie narzędzi T3"
       }
     ]
-  ]
+  ],
+  "5563872159917602": "Powiedz coś, aby przerwać, lub wpisz wiadomość",
+  "95d8ff6960e1468d": "Rozmowa głosowa nie może jeszcze słuchać. Naciśnij raz mikrofon, aby dokończyć konfigurację wprowadzania głosowego."
 }

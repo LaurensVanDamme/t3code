@@ -28,6 +28,11 @@ export function createMicrophonePreroll() {
       trim(PREROLL_SAMPLES);
       holding = true;
     },
+    /** Stops holding for a recording that did not start, back to the latest 500 ms. */
+    release() {
+      holding = false;
+      trim(PREROLL_SAMPLES);
+    },
     take(): ReadonlyArray<Float32Array<ArrayBuffer>> {
       const held = chunks;
       chunks = [];

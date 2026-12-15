@@ -23704,5 +23704,7 @@
         "stopped": "Arrêt de la recherche d’outils T3"
       }
     ]
-  ]
+  ],
+  "5563872159917602": "Parlez pour interrompre, ou tapez un message",
+  "95d8ff6960e1468d": "La conversation vocale ne peut pas encore vous écouter. Appuyez une fois sur le micro pour terminer la configuration de la saisie vocale."
 }

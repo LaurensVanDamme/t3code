@@ -23596,5 +23596,7 @@
         "stopped": "Se dejó de buscar herramientas de T3"
       }
     ]
-  ]
+  ],
+  "5563872159917602": "Habla para interrumpir o escribe un mensaje",
+  "95d8ff6960e1468d": "La conversación por voz aún no puede escucharte. Pulsa el micrófono una vez para terminar de configurar la entrada de voz."
 }

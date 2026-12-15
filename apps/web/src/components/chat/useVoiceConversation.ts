@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import * as Option from "effect/Option";
 import {
   createVoiceConversation,
   VOICE_CONVERSATION_TIMINGS,
@@ -12,7 +13,7 @@ import {
 import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 
 import { getClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -79,6 +80,10 @@ function createVoiceCapture(speech: {
     finish: () => {
       if (speech.phase() === "recording") speech.send();
     },
+    transcribing: () => {
+      const phase = speech.livePhase();
+      return phase === "transcribing" || phase === "post-processing";
+    },
     observe(
       phase: VoiceInputPhase,
       errorCode: VoiceInputState["errorCode"],
@@ -127,6 +132,8 @@ export function useVoiceConversation(input: {
     cancel(): void;
     readonly state: VoiceInputState;
     readPhase(): VoiceInputPhase;
+    /** Dictation can record right away, without setup, consent or a download first. */
+    readonly canRecordNow: boolean;
   };
   /** Sends the composer once the dictation under way lands. */
   sendByVoice(): void;
@@ -173,6 +180,23 @@ export function useVoiceConversation(input: {
       },
     });
   });
+  // Without it the conversation reads aloud but never listens, so the user hears why once.
+  const offerSetup = useStableCallback(() => {
+    if (speech.canRecordNow) return;
+    toastManager.add({
+      type: "info",
+      title: m(
+        msg(
+          "Voice conversation can't listen yet. Press the mic once to finish setting up voice input.",
+        ),
+      ),
+      timeout: 8000,
+      actionProps: {
+        children: m(msg("Voice settings")),
+        onClick: () => void navigate({ to: "/settings/voice" }),
+      },
+    });
+  });
   const readThreadRef = useStableCallback(() => threadRef);
   const readBusy = useStableCallback(() => input.busy);
   const [preroll] = useState(createMicrophonePreroll);
@@ -181,7 +205,10 @@ export function useVoiceConversation(input: {
     preroll.hold();
     return speech.start({ takePreroll: preroll.take });
   });
-  const cancelSpeech = useStableCallback(() => speech.cancel());
+  const cancelSpeech = useStableCallback(() => {
+    preroll.release();
+    speech.cancel();
+  });
   const readSpeechPhase = useStableCallback(() => speech.state.phase);
   const readLiveSpeechPhase = useStableCallback(() => speech.readPhase());
   const sendByVoice = useStableCallback(() => input.sendByVoice());
@@ -194,7 +221,10 @@ export function useVoiceConversation(input: {
       livePhase: readLiveSpeechPhase,
       send: sendByVoice,
       // Nothing to record: the conversation waits instead.
-      notStarted: () => conversation.captureSettled("cancelled"),
+      notStarted: () => {
+        preroll.release();
+        conversation.captureSettled("cancelled");
+      },
     });
     const conversation = createVoiceConversation({
       prepare: (text, signal) =>
@@ -228,11 +258,26 @@ export function useVoiceConversation(input: {
       endVoiceConversation(threadKey);
       return;
     }
-    const atom = environmentThreadDetails.visibleTurnItemsAtom(readThreadRef());
-    conversation.start(voiceReplies(appAtomRegistry.get(atom)), readBusy());
+    const ref = readThreadRef();
+    const atom = environmentThreadDetails.visibleTurnItemsAtom(ref);
+    const stateAtom = environmentThreadDetails.stateAtom(ref);
+    const loaded = () => Option.isSome(appAtomRegistry.get(stateAtom).data);
+    conversation.start(voiceReplies(appAtomRegistry.get(atom)), readBusy(), loaded());
+    offerSetup();
     const unsubscribe = appAtomRegistry.subscribe(atom, (rows) =>
-      conversation.update(voiceReplies(rows)),
+      conversation.update(voiceReplies(rows), loaded()),
     );
+    // A thread that loads without replies leaves the items unchanged, so its load is reported here,
+    // once: the thread's state also changes on every streamed delta.
+    let unsubscribeLoad = () => {};
+    if (!loaded()) {
+      unsubscribeLoad = appAtomRegistry.subscribe(stateAtom, () => {
+        if (!loaded()) return;
+        unsubscribeLoad();
+        unsubscribeLoad = () => {};
+        conversation.update(voiceReplies(appAtomRegistry.get(atom)), true);
+      });
+    }
     // Opening the meter asks for microphone permission as the conversation starts.
     const meter = new AbortController();
     let closeMeter: (() => void) | null = null;
@@ -249,6 +294,7 @@ export function useVoiceConversation(input: {
       meter.abort();
       closeMeter?.();
       unsubscribe();
+      unsubscribeLoad();
       conversation.dispose();
       // Leaving the thread, or a composer that unmounts, ends its conversation.
       endVoiceConversation(threadKey);
@@ -257,6 +303,7 @@ export function useVoiceConversation(input: {
     conversation,
     failMicrophone,
     offerSettings,
+    offerSetup,
     on,
     preroll,
     readBusy,
@@ -308,10 +355,19 @@ export function useVoiceConversation(input: {
     );
   }, [backgroundThread, enabled, hiddenThread, readShortcutContext, toggleShortcut, view]);
 
+  const phase = useSyncExternalStore(
+    conversation.subscribe,
+    () => conversation.getSnapshot().phase,
+  );
+
   return {
     on,
     /** Where the conversation is, for its button to show; it changes outside React. */
     phaseStore: conversation,
+    /** The conversation's own microphone is open, so typing must stay possible to take over from it. */
+    captureOpen: on && (phase === "listening" || phase === "capturing" || phase === "following-up"),
+    /** Speech can be interrupted by talking, which the composer tells the user. */
+    speaking: on && phase === "speaking",
     toggle: () => toggleVoiceConversation(threadKey),
     messageSent: () => conversation.messageSent(),
     typed: () => conversation.typed(),

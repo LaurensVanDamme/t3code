@@ -74,7 +74,7 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
   const conversation = createVoiceConversation({
     prepare,
     cue: () => {},
-    capture: { start: () => {}, cancel: () => {}, finish: () => {} },
+    capture: { start: () => {}, cancel: () => {}, finish: () => {}, transcribing: () => false },
     canListen: () => true,
     timings: () => VOICE_CONVERSATION_TIMINGS,
     onSpeakingStart: () => {},
@@ -83,7 +83,8 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
   const finished = { id: "finished", text: "Already answered.", done: true };
   const reply = { id: "reply", text: "One. Two. Thr", done: false };
   // It can start before the thread's items have loaded.
-  conversation.start([], true);
+  conversation.start([], true, false);
+  conversation.update([], false);
   conversation.update([finished, reply]);
   await started.promise;
   expect(prepare).toHaveBeenCalledWith("One. Two.", expect.any(AbortSignal));
@@ -107,7 +108,7 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
   expect(prepare).toHaveBeenLastCalledWith("New answer.", expect.any(AbortSignal));
 });
 
-it("reads the first reply of a thread without replies when it arrives finished", () => {
+it("reads the first reply of a loaded thread without replies when it arrives finished", () => {
   const prepare = vi.fn(async (): Promise<SpeechPlayback> => ({
     play: async () => {},
     pause: () => {},
@@ -117,14 +118,14 @@ it("reads the first reply of a thread without replies when it arrives finished",
   const conversation = createVoiceConversation({
     prepare,
     cue: () => {},
-    capture: { start: () => {}, cancel: () => {}, finish: () => {} },
+    capture: { start: () => {}, cancel: () => {}, finish: () => {}, transcribing: () => false },
     canListen: () => true,
     timings: () => VOICE_CONVERSATION_TIMINGS,
     onSpeakingStart: () => {},
     onError: () => {},
   });
-  conversation.start([], false);
-  conversation.setBusy(true);
+  // The turn is already running, so no busy change marks the reply as new.
+  conversation.start([], true);
   conversation.update([{ id: "answer", text: "Hello there.", done: true }]);
   expect(prepare).toHaveBeenCalledWith("Hello there.", expect.any(AbortSignal));
   conversation.dispose();
@@ -134,7 +135,12 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
   vi.useFakeTimers();
   try {
     const cue = vi.fn();
-    const capture = { start: vi.fn(), cancel: vi.fn(), finish: vi.fn() };
+    const capture = {
+      start: vi.fn(),
+      cancel: vi.fn(),
+      finish: vi.fn(),
+      transcribing: vi.fn(() => false),
+    };
     const conversation = createVoiceConversation({
       prepare: vi.fn(),
       cue,
@@ -206,9 +212,14 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
     expect(capture.start).toHaveBeenCalledTimes(5);
     expect(cue).toHaveBeenCalledTimes(4);
 
-    // A send that never settles gives up instead of leaving the conversation stuck.
+    // A send still being transcribed gets more time; one that never settles gives up instead of
+    // leaving the conversation stuck.
     levels(0.5, 4);
     levels(0.01, silenceMs / 50);
+    expect(phase()).toBe("sending");
+    capture.transcribing.mockReturnValueOnce(true);
+    vi.runOnlyPendingTimers();
+    expect(capture.cancel).toHaveBeenCalledTimes(2);
     expect(phase()).toBe("sending");
     vi.runOnlyPendingTimers();
     expect(capture.cancel).toHaveBeenCalledTimes(3);
@@ -251,7 +262,12 @@ it("stops speaking when the user talks over it and drops the rest of that reply"
     finished: new Promise<void>(() => {}),
   }));
   const cue = vi.fn();
-  const capture = { start: vi.fn(), cancel: vi.fn(), finish: vi.fn() };
+  const capture = {
+    start: vi.fn(),
+    cancel: vi.fn(),
+    finish: vi.fn(),
+    transcribing: vi.fn(() => false),
+  };
   const conversation = createVoiceConversation({
     prepare,
     cue,

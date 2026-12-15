@@ -2441,6 +2441,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPromptChange(...args);
   });
   const showVoiceConversation = voiceConversationAvailable || voiceConversation.on;
+  // A voice conversation's listen window records like dictation, but typing must still reach the
+  // editor so it can take over from the microphone.
+  const editorFrozenByDictation = speechInput.freezesEditor && !voiceConversation.captureOpen;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
   // Voice conversation steers too, so the agent hears a follow-up while it works.
@@ -3395,7 +3398,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isChoiceOnlyPendingQuestion &&
     (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
     !projectSelectionRequired &&
-    !speechInput.freezesEditor;
+    !editorFrozenByDictation;
 
   const readLiveComposerSelection = (): { start: number; end: number } => {
     const prompt = promptRef.current;
@@ -4912,7 +4915,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? gt`Choose a project above to start a thread`
                               : showProviderUnavailable
                                 ? gt`Enable a provider in Settings to send a message`
-                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                                : voiceConversation.speaking
+                                  ? gt`Speak to interrupt, or type a message`
+                                  : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                       }
                       placeholderSuffix={
                         offeredPromptSuggestion !== null ? (
@@ -4949,7 +4954,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         projectSelectionRequired ||
                         isChoiceOnlyPendingQuestion ||
                         activePendingIsResponding ||
-                        speechInput.freezesEditor
+                        editorFrozenByDictation
                       }
                       workspaceUnavailable={isChoiceOnlyPendingQuestion}
                     />

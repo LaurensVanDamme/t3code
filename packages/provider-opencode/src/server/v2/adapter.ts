@@ -4424,28 +4424,26 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
 
     yield* readModels(session.cwd);
 
-    const rulesForAgents = Effect.fn("OpenCode2Adapter.rulesForAgents")(function* (
-      directory: string,
-      agents: ReadonlyArray<string>,
-    ) {
-      let known = agentRules.get(directory);
-      if (known === undefined) {
-        if (staleAgentRules.delete(directory)) {
-          // model.list waits for native config plugins; agent.list can return builtins before they load.
-          yield* readModels(directory);
-        }
-        // A fresh server lists no agents for its first moments, like its models.
-        const listed = yield* client.agent.list({ location: { directory } }).pipe(
-          Effect.repeat({
-            until: (list) => list.data.length > 0,
-            schedule: Schedule.spaced("250 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
-        known = new Map(listed.data.map((agent) => [agent.id, agent.permissions]));
-        agentRules.set(directory, known);
+    const agentRulesIn = Effect.fn("OpenCode2Adapter.agentRulesIn")(function* (directory: string) {
+      const cached = agentRules.get(directory);
+      if (cached !== undefined) return cached;
+      if (staleAgentRules.delete(directory)) {
+        // model.list waits for native config plugins; agent.list can return builtins before they load.
+        yield* readModels(directory);
       }
-      return agents.flatMap((agent) => known.get(agent) ?? []);
+      // A fresh server lists no agents for its first moments, like its models.
+      const listed = yield* client.agent.list({ location: { directory } }).pipe(
+        Effect.repeat({
+          until: (list) => list.data.length > 0,
+          schedule: Schedule.spaced("250 millis"),
+        }),
+        Effect.timeout("5 seconds"),
+      );
+      const known: ReadonlyMap<string, ReadonlyArray<Rule>> = new Map(
+        listed.data.map((agent) => [agent.id, agent.permissions]),
+      );
+      agentRules.set(directory, known);
+      return known;
     });
 
     const rulesFor = Effect.fnUntraced(function* (
@@ -4462,9 +4460,24 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         (policy.runtimeMode === "auto" &&
           thread.subagent === undefined &&
           thread.parentSessionId === undefined);
-      const nativeRules = yield* rulesForAgents(thread.directory, [thread.agent]);
+      // Replayed rules carry the native denies, so they must be read. Otherwise only path allows
+      // are missing, and T3's asks still cover them.
+      const known = replay
+        ? yield* agentRulesIn(thread.directory)
+        : yield* agentRulesIn(thread.directory).pipe(
+            Effect.tapCause((cause) =>
+              Effect.logWarning(
+                "Could not list OpenCode agents; their path rules are skipped.",
+                cause,
+              ).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) })),
+            ),
+            Effect.orElseSucceed((): ReadonlyMap<string, ReadonlyArray<Rule>> => new Map()),
+          );
+      const rulesOf = (agents: ReadonlyArray<string>) =>
+        agents.flatMap((agent) => known.get(agent) ?? []);
+      const nativeRules = rulesOf([thread.agent]);
       const paths = plan
-        ? planPaths(yield* rulesForAgents(thread.directory, [thread.agent, "plan"]), replay)
+        ? planPaths(rulesOf([thread.agent, "plan"]), replay)
         : replay
           ? []
           : agentPaths(nativeRules);

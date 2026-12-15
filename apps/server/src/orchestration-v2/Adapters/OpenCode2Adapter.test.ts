@@ -2045,18 +2045,35 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
-  it.effect("does not create an unrestricted session when native permissions cannot be read", () =>
-    Effect.gen(function* () {
-      const h = yield* openHarness([
-        ...opening,
-        ...req("agent.list", "<any>", {
-          status: 500,
-          body: { _tag: "UnknownError", message: "Cannot load permissions" },
-        }),
-      ]);
-      const failed = yield* h.ensureThread({ runtimePolicy: policy() }).pipe(Effect.flip);
-      assert.equal(failed._tag, "ProviderAdapterEnsureThreadError");
-    }),
+  it.effect.each(["full-access", "approval-required"] as const)(
+    "handles unreadable native permissions in %s",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        // Full access would drop the native denies; Supervised only misses native path allows.
+        const permissions = [...supervisedRules.slice(0, 3), ...mcpRules];
+        const h = yield* openHarness([
+          ...opening,
+          ...req("agent.list", "<any>", {
+            status: 500,
+            body: { _tag: "UnknownError", message: "Cannot load permissions" },
+          }),
+          ...(runtimeMode === "full-access"
+            ? []
+            : reqData(
+                "session.create",
+                {
+                  location: { directory: WORK },
+                  model: { providerID: "opencode", id: "big-pickle" },
+                  permissions,
+                },
+                sessionInfo({ permissions }),
+              )),
+        ]);
+        const result = yield* h
+          .ensureThread({ runtimePolicy: policy(runtimeMode) })
+          .pipe(Effect.result);
+        assert.equal(result._tag, runtimeMode === "full-access" ? "Failure" : "Success");
+      }),
   );
 
   it.effect.each(["unread", "delivered", "cancelled"] as const)(

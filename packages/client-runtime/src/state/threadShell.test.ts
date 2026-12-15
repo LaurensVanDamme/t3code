@@ -434,7 +434,7 @@ describe("v2 thread shell lists", () => {
   });
 
   it("rolls a side chat's questions and approvals up to its parent row", () => {
-    const { registry, threads, snapshotAtom } = makeHarness();
+    const { registry, threads, snapshotAtom, connectionPhaseAtom } = makeHarness();
     const root = v2ThreadShell;
     const sideChat = {
       ...root,
@@ -485,10 +485,13 @@ describe("v2 thread shell lists", () => {
     };
     const doneSideChat = { ...sideChat, status: "completed" as const, activityRunStatus: null };
 
-    // A stopped parent stays in Working while its side chat works.
+    // A stopped parent stays in Working while its side chat works, through a reconnect too.
     setThreads(stopped, sideChat);
     expect(parentWorking()).toBe(true);
     expect(resolveThreadListStatus(registry.get(parent)!)).toBe("working");
+    registry.set(connectionPhaseAtom(environmentId), "reconnecting");
+    expect(parentWorking()).toBe(true);
+    registry.set(connectionPhaseAtom(environmentId), "connected");
     // Waiting on commands it started is still work, as in the report.
     setThreads(stopped, {
       ...doneSideChat,

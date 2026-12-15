@@ -534,14 +534,16 @@ export function createEnvironmentThreadShellAtoms(input: {
   );
 
   // Parents with a working side chat, or a task at work on another connected environment.
+  // A side chat shares its parent's environment, so like the parent's own run it holds
+  // through a reconnect; a task elsewhere is unknown while its environment is away.
   let previousChildWork: ReadonlySet<string> = new Set();
   const childWorkAtom = Atom.make((get) => {
     const next = new Set<string>();
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
       for (const threadId of get(workingSideChatParentsAtom(environmentId))) {
         next.add(threadKey({ environmentId, threadId }));
       }
+      if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         const parent = thread.delegatedFrom;
         if (

@@ -35,7 +35,7 @@ CODEX_HOME=~/.codex_personal codex login
 
 To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
 
-If the account is missing from the picker, check the provider home paths and logins and refresh provider status. T3 Code moves conflicting shadow copies of shared files into `.t3-shadow-conflicts` in the shadow directory and links the shared entries. It does not move Codex's SQLite databases (`*.sqlite` files and their `-wal` and `-shm` files), so a shadow copy of one still blocks the account.
+If the account is missing from the picker, check the provider home paths and logins and refresh provider status. When Codex later creates the same file or folder in both directories, T3 Code moves the shadow copy into `.t3-shadow-conflicts` in the shadow directory and links the shared one. It moves nothing, and the account stays blocked, if the shadow copy is a SQLite database file (`*.sqlite` or its `-wal`, `-shm` or `-journal` file) or a folder such as `sessions` or `worktrees`, or if T3 Code has not set up that shadow directory before.
 
 ## Connect a ChatGPT account
 

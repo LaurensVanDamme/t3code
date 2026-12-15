@@ -2,6 +2,7 @@ import { ProviderDriverKind, type CodexSettings } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as PlatformError from "effect/PlatformError";
@@ -29,6 +30,8 @@ const KNOWN_SHARED_DIRECTORIES = [
   "mcp-oauth-locks",
   "thread-writer-locks",
 ] as const;
+// Codex writes these through the shadow home's links; a real one holds data setup must not hide.
+const KNOWN_SHARED_DIRECTORY_NAMES = new Set<string>(KNOWN_SHARED_DIRECTORIES);
 
 // auth.lock guards the shadow home's private auth.json. The cloud caches are signed per ChatGPT
 // identity, and Codex replaces them and its global state by rename, which would break a link.
@@ -543,6 +546,37 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     }
   }
 
+  // T3 links `sessions` on a shadow home's first setup. Without that link the directory may be an
+  // old Codex home or another folder, and moving its entries aside would hide the user's data.
+  const sessionsLink = yield* readLinkState({
+    fileSystem,
+    sharedHomePath: layout.sharedHomePath,
+    effectiveHomePath,
+    entryName: "sessions",
+    linkPath: path.join(effectiveHomePath, "sessions"),
+  });
+  const managed =
+    sessionsLink._tag === "Symlink" &&
+    path.resolve(effectiveHomePath, sessionsLink.target) ===
+      path.join(layout.sharedHomePath, "sessions");
+  const sharedRealPath = yield* fileSystem.realPath(layout.sharedHomePath).pipe(Effect.option);
+  // An entry that cannot be resolved counts as holding the shared home.
+  const holdsSharedHome = (entryPath: string) =>
+    Option.isNone(sharedRealPath)
+      ? Effect.succeed(true)
+      : fileSystem.realPath(entryPath).pipe(
+          Effect.map((entryRealPath) => {
+            const relative = path.relative(entryRealPath, sharedRealPath.value);
+            return (
+              relative === "" ||
+              (relative !== ".." &&
+                !relative.startsWith(`..${path.sep}`) &&
+                !path.isAbsolute(relative))
+            );
+          }),
+          Effect.orElseSucceed(() => true),
+        );
+
   // Refuse before moving anything, so a refused setup leaves the shadow home as it was.
   const movable = new Set<string>();
   for (const entryName of entries) {
@@ -558,7 +592,12 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
       linkPath,
     });
     if (state._tag !== "NotSymlink") continue;
-    if (SQLITE_ENTRY_NAME.test(entryName)) {
+    if (
+      !managed ||
+      SQLITE_ENTRY_NAME.test(entryName) ||
+      KNOWN_SHARED_DIRECTORY_NAMES.has(entryName) ||
+      (yield* holdsSharedHome(linkPath))
+    ) {
       return yield* new CodexShadowHomeEntryConflictError({
         sharedHomePath: layout.sharedHomePath,
         effectiveHomePath,

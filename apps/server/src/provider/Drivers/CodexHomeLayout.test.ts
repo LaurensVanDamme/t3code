@@ -292,6 +292,10 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           const sharedHome = yield* makeTempDir("t3code-codex-shared-");
           const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
           const shadowHome = path.join(shadowRoot, "shadow");
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+          yield* materializeCodexShadowHome(layout);
           yield* writeTextFile(path.join(sharedHome, "session_index.jsonl"), "shared");
           yield* writeTextFile(path.join(shadowHome, "session_index.jsonl"), "shadow");
           const failure = (method: string) =>
@@ -313,9 +317,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
                 ? Effect.fail(failure("rename"))
                 : fileSystem.rename(fromPath, toPath),
           });
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
-          );
 
           const error = yield* materializeCodexShadowHome(layout).pipe(
             Effect.provideService(FileSystem.FileSystem, failingFileSystem),
@@ -484,6 +485,74 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
     );
 
     it.effect.skipIf(!symlinksSupported)(
+      "refuses to move aside what setup cannot safely move, and moves nothing",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const setUp = (sharedHome: string, shadowHome: string) =>
+            resolveCodexHomeLayout(
+              decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+            ).pipe(Effect.flatMap(materializeCodexShadowHome));
+          const cases = [
+            {
+              // An old standalone Codex home, or another folder setup never linked.
+              entryName: "config.toml",
+              sharedHome: (root: string) => path.join(root, "shared"),
+              prepare: (sharedHome: string, shadowHome: string) =>
+                Effect.all([
+                  writeTextFile(path.join(sharedHome, "config.toml"), "shared"),
+                  writeTextFile(path.join(shadowHome, "config.toml"), "shadow"),
+                ]),
+            },
+            {
+              // Codex writes shared folders through their links; a real one holds data.
+              entryName: "skills",
+              sharedHome: (root: string) => path.join(root, "shared"),
+              prepare: (sharedHome: string, shadowHome: string) =>
+                Effect.all([
+                  setUp(sharedHome, shadowHome),
+                  fileSystem.remove(path.join(shadowHome, "skills")),
+                  writeTextFile(path.join(shadowHome, "skills", "config.toml"), "shadow"),
+                ]),
+            },
+            {
+              // The shared home lives inside the shadow home's copy of a shared entry.
+              entryName: "memories_v2",
+              sharedHome: (root: string) => path.join(root, "shadow", "memories_v2", "shared"),
+              prepare: (sharedHome: string, shadowHome: string) =>
+                Effect.all([
+                  setUp(sharedHome, shadowHome),
+                  writeTextFile(path.join(sharedHome, "memories_v2", "config.toml"), "shared"),
+                  writeTextFile(path.join(shadowHome, "memories_v2", "config.toml"), "shadow"),
+                ]),
+            },
+          ];
+          for (const { entryName, sharedHome: sharedHomeIn, prepare } of cases) {
+            const root = yield* makeTempDir("t3code-codex-root-");
+            const sharedHome = sharedHomeIn(root);
+            const shadowHome = path.join(root, "shadow");
+            yield* writeTextFile(path.join(sharedHome, "auth.json"), "shared auth");
+            yield* prepare(sharedHome, shadowHome);
+
+            const error = yield* setUp(sharedHome, shadowHome).pipe(Effect.flip);
+
+            expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
+            expect(error).toMatchObject({ entryName });
+            const shadowCopy =
+              entryName === "config.toml" ? entryName : path.join(entryName, "config.toml");
+            expect(yield* fileSystem.readFileString(path.join(shadowHome, shadowCopy))).toBe(
+              "shadow",
+            );
+            expect(yield* fileSystem.readFileString(path.join(sharedHome, "auth.json"))).toBe(
+              "shared auth",
+            );
+            expect(yield* listConflictRuns(shadowHome)).toEqual([]);
+          }
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
       "keeps an entry local and links the rest when moving or linking it fails",
       () =>
         Effect.gen(function* () {
@@ -492,6 +561,10 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           const sharedHome = yield* makeTempDir("t3code-codex-shared-");
           const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
           const shadowHome = path.join(shadowRoot, "shadow");
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+          yield* materializeCodexShadowHome(layout);
           yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
           for (const entryName of ["cache.json", "history.jsonl"]) {
             yield* writeTextFile(path.join(sharedHome, entryName), "shared");
@@ -516,9 +589,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
                 ? Effect.fail(failure("symlink"))
                 : fileSystem.symlink(target, link),
           });
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
-          );
 
           yield* materializeCodexShadowHome(layout).pipe(
             Effect.provideService(FileSystem.FileSystem, failingFileSystem),

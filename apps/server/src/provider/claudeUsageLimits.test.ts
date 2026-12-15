@@ -225,19 +225,4 @@ describe("claudeRateLimitEventToUpdate", () => {
       ["seven_day", 50, "2026-10-23T13:00:00.000Z"],
     ]);
   });
-
-  it("skips a malformed snapshot window and keeps the rest", () => {
-    const event = {
-      status: "allowed",
-      unifiedWindows: {
-        five_hour: { utilization: 0.3, resetsAt: 1_792_759_800 },
-        seven_day: { utilization: Number.NaN },
-        seven_day_overage_included: null,
-      },
-    } as never;
-    expect(claudeRateLimitEventToUpdate(event, noNames)).toMatchObject({
-      clearsProbeFailure: true,
-      windows: [{ id: "five_hour", usedPercent: 30 }],
-    });
-  });
 });

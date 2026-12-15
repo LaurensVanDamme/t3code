@@ -9,6 +9,7 @@ import { CodexSettings } from "@t3tools/contracts";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
+  codexHomeEnvironment,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
@@ -151,6 +152,53 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           yield* materializeCodexShadowHome(layout);
 
           expect(yield* fileSystem.readLink(shadowLock)).toBe(sharedLock);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "opens SQLite in the shared home, never through a shadow link, and keeps stray files",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+          for (const name of ["state_5.sqlite", "state_5.sqlite-wal", "state_5.sqlite-shm"]) {
+            yield* writeTextFile(path.join(sharedHome, name), `shared ${name}`);
+          }
+          yield* writeTextFile(path.join(sharedHome, "Goals_1.SQLITE"), "shared goals");
+          // An older setup linked the database and one sidecar; Windows SQLite then wrote its own
+          // WAL beside the database link.
+          yield* fileSystem.makeDirectory(shadowHome, { recursive: true });
+          for (const name of ["state_5.sqlite", "state_5.sqlite-shm"]) {
+            yield* fileSystem.symlink(path.join(sharedHome, name), path.join(shadowHome, name));
+          }
+          yield* writeTextFile(path.join(shadowHome, "state_5.sqlite-wal"), "shadow frames");
+
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({
+              homePath: sharedHome,
+              shadowHomePath: shadowHome,
+            }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          const shadowSqliteEntries = (yield* fileSystem.readDirectory(shadowHome)).filter((name) =>
+            /\.sqlite(?:-wal|-shm|-journal)?$/i.test(name),
+          );
+          expect(shadowSqliteEntries).toEqual(["state_5.sqlite-wal"]);
+          expect(
+            yield* fileSystem.readFileString(path.join(shadowHome, "state_5.sqlite-wal")),
+          ).toBe("shadow frames");
+          expect(yield* fileSystem.readFileString(path.join(sharedHome, "state_5.sqlite"))).toBe(
+            "shared state_5.sqlite",
+          );
+          expect(codexHomeEnvironment(layout, {}).CODEX_SQLITE_HOME).toBe(sharedHome);
+          expect(
+            codexHomeEnvironment(layout, { CODEX_SQLITE_HOME: shadowRoot }).CODEX_SQLITE_HOME,
+          ).toBe(shadowRoot);
         }),
     );
 

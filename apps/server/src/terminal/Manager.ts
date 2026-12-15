@@ -83,7 +83,10 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
-import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
+import {
+  codexHomeEnvironment,
+  resolveCodexHomeLayout,
+} from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2090,11 +2093,24 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {
       vendorCli = config.value.setupMode !== "managed";
-      const layout = yield* resolveCodexHomeLayout(config.value).pipe(
-        Effect.provideService(Path.Path, input.path),
-      );
+      const hostEnvironment = yield* HostProcess.Environment;
+      // Like the provider, a shadow shares the home its instance environment's CODEX_HOME names.
+      const environmentHome = (yield* mergeProviderInstanceEnvironment(
+        instance.environment,
+        hostEnvironment,
+      )).CODEX_HOME?.trim();
+      const layout = yield* resolveCodexHomeLayout(
+        config.value.shadowHomePath.trim() && !config.value.homePath.trim() && environmentHome
+          ? { ...config.value, homePath: environmentHome }
+          : config.value,
+      ).pipe(Effect.provideService(Path.Path, input.path));
       if (layout.effectiveHomePath)
         resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
+      if (layout.mode === "authOverlay") {
+        // The terminal overlays this env on the host's, so a host CODEX_SQLITE_HOME still counts.
+        const launch = codexHomeEnvironment(layout, { ...hostEnvironment, ...resolved });
+        resolved = { ...resolved, CODEX_SQLITE_HOME: launch.CODEX_SQLITE_HOME };
+      }
     }
   } else if (instance.driver === "claudeAgent") {
     vendorCli = true;

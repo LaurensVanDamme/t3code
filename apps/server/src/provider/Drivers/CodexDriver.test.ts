@@ -496,7 +496,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
   );
 
-  it.effect("points a shadow home's bundled marketplace at the shadow CODEX_HOME", () =>
+  it.effect("launches a shadow home with its own marketplace and the shared SQLite home", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -544,6 +544,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       expect(launches).toHaveLength(1);
       const settings = launches[0]!.settings;
       expect(settings.homePath).toBe(shadowHome);
+      expect(launches[0]!.environment.CODEX_SQLITE_HOME).toBe(sharedHome);
       const bundledSource = path.join(shadowHome, ".tmp", "bundled-marketplaces", "openai-bundled");
       expect(codexAppServerArgs(settings.launchArgs)).toEqual([
         "app-server",

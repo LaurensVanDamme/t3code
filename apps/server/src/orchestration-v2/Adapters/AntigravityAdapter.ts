@@ -431,11 +431,8 @@ export function makeAntigravityAcpAdapterFlavor(
               siblings,
               finalize,
             }),
-          hasPendingReply: (sessionId: string) =>
-            readAntigravityPendingReply({
-              profileDirectory,
-              sessionId,
-            }),
+          hasPendingReply: (sessionId, betweenSteps) =>
+            readAntigravityPendingReply({ profileDirectory, sessionId, betweenSteps }),
           readPromptBackgroundActivity: (sessionId: string, agentStartedAt: number) =>
             readAntigravityPromptBackgroundActivity({
               profileDirectory,

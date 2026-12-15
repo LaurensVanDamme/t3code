@@ -1891,23 +1891,34 @@ export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedMo
 
 /**
  * True when `agy` has a high-priority wake queued in the session's inbox or already dequeued as
- * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet.
+ * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet. With
+ * `betweenSteps`, a trailing tool step, checkpoint or running model step also counts.
  * Fails closed when records are missing, linked, or unreadable.
  */
 export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingReply")(
-  function* (input: { readonly profileDirectory: string; readonly sessionId: string }) {
+  function* (input: {
+    readonly profileDirectory: string;
+    readonly sessionId: string;
+    readonly betweenSteps?: boolean;
+  }) {
     if (!NATIVE_ID.test(input.sessionId)) return false;
     const read = async (): Promise<boolean> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return false;
       if (await hasUnreadWakingInboxMessage(profileRoot, input.sessionId)) return true;
       const lastStep = await readLastTranscriptLine(profileRoot, input.sessionId);
-      if (lastStep === undefined || lastStep.type !== "SYSTEM_MESSAGE") return false;
-      return (
-        lastStep.content === undefined ||
-        lastStep.content.includes(`priority=${HIGH_PRIORITY_MESSAGE}`) ||
-        !lastStep.content.includes(`priority=${LOW_PRIORITY_MESSAGE}`)
-      );
+      if (lastStep?.type === "SYSTEM_MESSAGE") {
+        return (
+          lastStep.content === undefined ||
+          lastStep.content.includes(`priority=${HIGH_PRIORITY_MESSAGE}`) ||
+          !lastStep.content.includes(`priority=${LOW_PRIORITY_MESSAGE}`)
+        );
+      }
+      if (lastStep === undefined || input.betweenSteps !== true) return false;
+      if (lastStep.type === "PLANNER_RESPONSE") {
+        return isRunningStep(lastStep) || (lastStep.tool_calls?.length ?? 0) > 0;
+      }
+      return lastStep.type === "CHECKPOINT" || !NON_TOOL_RESULT_STEP_TYPES.has(lastStep.type);
     };
     return yield* Effect.tryPromise({
       try: read,

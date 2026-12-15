@@ -801,8 +801,8 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
             .makeDirectory(path.dirname(file), { recursive: true })
             .pipe(Effect.andThen(fs.writeFileString(file, body)));
         };
-        const pending = () =>
-          readAntigravityPendingReply({ profileDirectory: profile, sessionId: ROOT });
+        const pending = (betweenSteps = false) =>
+          readAntigravityPendingReply({ profileDirectory: profile, sessionId: ROOT, betweenSteps });
 
         // Empty profile or invalid session id fails closed.
         expect(yield* pending()).toBe(false);
@@ -835,6 +835,42 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", content: "Done." })}\n`,
         );
         expect(yield* pending()).toBe(false);
+        expect(yield* pending(true)).toBe(false);
+
+        // Between steps, a tool call, its result, a compaction checkpoint, or a model step still
+        // running means the next reply is in flight.
+        const toolCall = JSON.stringify({
+          step_index: 2,
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          tool_calls: [{ name: "write_to_file", args: { TargetFile: '"/project/notes.txt"' } }],
+        });
+        yield* write(["logs", "transcript.jsonl"], `${toolCall}\n`);
+        expect(yield* pending(true)).toBe(true);
+        expect(yield* pending()).toBe(false);
+        const toolResult = JSON.stringify({
+          step_index: 3,
+          type: "GENERIC",
+          status: "DONE",
+          content: "edited",
+        });
+        yield* write(["logs", "transcript.jsonl"], `${toolCall}\n${toolResult}\n`);
+        expect(yield* pending(true)).toBe(true);
+        yield* write(
+          ["logs", "transcript.jsonl"],
+          `${toolResult}\n${JSON.stringify({ step_index: 4, source: "SYSTEM", type: "CHECKPOINT", status: "DONE" })}\n`,
+        );
+        expect(yield* pending(true)).toBe(true);
+        yield* write(
+          ["logs", "transcript.jsonl"],
+          `${toolResult}\n${JSON.stringify({ step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "RUNNING" })}\n`,
+        );
+        expect(yield* pending(true)).toBe(true);
+        yield* write(
+          ["logs", "transcript.jsonl"],
+          `${toolResult}\n${JSON.stringify({ step_index: 4, type: "ERROR_MESSAGE", status: "DONE", error: "quota" })}\n`,
+        );
+        expect(yield* pending(true)).toBe(false);
 
         // A trailing waking SYSTEM_MESSAGE (even past a >64 KiB prefix) means the reply is in flight.
         const filler = JSON.stringify({

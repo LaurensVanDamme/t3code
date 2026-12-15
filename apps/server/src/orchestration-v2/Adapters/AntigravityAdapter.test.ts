@@ -1684,12 +1684,19 @@ describe("AntigravityAdapter work after the prompt ends", () => {
       yield* TestClock.adjust("3 seconds");
       assert.equal(yield* Queue.take(agy.scheduledFinalizes), "2 minutes");
 
+      const compacted = [...stepsBeforeReply2, tStep(4, "CHECKPOINT")];
+      yield* profile.writeTranscript(SESSION_ID, compacted);
+      yield* agy.send(AGY_USAGE);
+      assert.equal(yield* Queue.take(agy.scheduledFinalizes), "3000 millis");
+      yield* TestClock.adjust("3 seconds");
+      assert.equal(yield* Queue.take(agy.scheduledFinalizes), "2 minutes");
+
       yield* TestClock.adjust("6 seconds");
       yield* agy.send(u.msg("All 34 tests passed."));
       assert.equal((yield* Queue.takeAll(agy.scheduledFinalizes)).at(-1), "2 minutes");
       yield* profile.writeTranscript(SESSION_ID, [
-        ...stepsBeforeReply2,
-        tStep(4, "PLANNER_RESPONSE", "All 34 tests passed."),
+        ...compacted,
+        tStep(5, "PLANNER_RESPONSE", "All 34 tests passed."),
       ]);
       yield* agy.send(AGY_USAGE);
       assert.equal(yield* Queue.take(agy.scheduledFinalizes), "3000 millis");

@@ -291,6 +291,67 @@ describe("CodexAdapter runtime policy", () => {
     }),
   );
 
+  // regression: #13987 each sandboxed turn turned off the network access set in config.toml
+  it.effect.each([
+    {
+      runtimeMode: "auto" as const,
+      config: {
+        sandbox_workspace_write: {
+          writable_roots: ["/cache"],
+          network_access: true,
+          exclude_tmpdir_env_var: true,
+          exclude_slash_tmp: false,
+        },
+      },
+      extraRoots: [],
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        writableRoots: ["/cache"],
+        networkAccess: true,
+        excludeTmpdirEnvVar: true,
+        excludeSlashTmp: false,
+      },
+    },
+    {
+      runtimeMode: "auto-accept-edits" as const,
+      config: { sandbox_workspace_write: { writable_roots: ["/cache"], network_access: true } },
+      extraRoots: ["/work/api"],
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        writableRoots: ["/cache", "/work/api"],
+        networkAccess: true,
+      },
+    },
+  ])(
+    "keeps the Codex config's workspace-write sandbox on $runtimeMode turns",
+    ({ runtimeMode, config, extraRoots, sandboxPolicy }) =>
+      Effect.gen(function* () {
+        const { thread, controller } = yield* openCodexHarness({
+          scenario: `codex-workspace-write-${runtimeMode}`,
+          runtimePolicy: {
+            runtimeMode,
+            ...(extraRoots.length === 0
+              ? {}
+              : {
+                  workspace: {
+                    folders: [{ name: "api", path: "/work/api", isGitRepository: true }],
+                    extraRoots,
+                  },
+                }),
+          },
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "config/read" ? Effect.succeed({ config, origins: {} }) : fallback(),
+          },
+        });
+        yield* thread.turn("fetch the docs");
+        const turnStart = controller.requests().find((r) => r.method === "turn/start")?.params as {
+          readonly sandboxPolicy?: unknown;
+        };
+        assert.deepEqual(turnStart.sandboxPolicy, sandboxPolicy);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;

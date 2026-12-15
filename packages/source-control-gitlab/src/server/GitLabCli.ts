@@ -498,9 +498,9 @@ const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null =
 };
 
 /**
- * These are the login for glab's default host (GITLAB_HOST, else gitlab.com). glab would use
- * them for whichever host a command resolves to, so a command for any other host runs without
- * them and uses that host's own `glab auth login`.
+ * These are the login for glab's default host (GITLAB_HOST, GITLAB_URI or GL_HOST, else
+ * gitlab.com). glab would use them for whichever host a command resolves to, so a command for any
+ * other host runs without them and uses that host's own `glab auth login`.
  */
 const ENVIRONMENT_TOKEN_VARIABLES = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] as const;
 export const WITHOUT_ENVIRONMENT_TOKEN = Object.fromEntries(
@@ -513,8 +513,14 @@ export const environmentToken = (environment: NodeJS.ProcessEnv) =>
 export const hasEnvironmentToken = (environment: NodeJS.ProcessEnv) =>
   environmentToken(environment) !== undefined;
 
+/** glab takes its default host from the first of these that is set. */
+const DEFAULT_HOST_VARIABLES = ["GITLAB_HOST", "GITLAB_URI", "GL_HOST"] as const;
+
+export const environmentHost = (environment: NodeJS.ProcessEnv) =>
+  DEFAULT_HOST_VARIABLES.map((name) => environment[name]?.trim()).find(Boolean);
+
 export const defaultHost = (environment: NodeJS.ProcessEnv) =>
-  hostOf(environment.GITLAB_HOST?.trim() || "gitlab.com");
+  hostOf(environmentHost(environment) ?? "gitlab.com");
 
 export const hostOf = (value: string) =>
   value

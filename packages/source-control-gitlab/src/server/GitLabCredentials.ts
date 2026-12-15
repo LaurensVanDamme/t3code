@@ -49,8 +49,6 @@ export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const environment = yield* HostProcess.Environment;
-  // As in GitLabCli, an environment token is the login for glab's default host only.
-  const environmentHost = GitLabCli.defaultHost(environment);
   const environmentToken = GitLabCli.environmentToken(environment);
 
   const run = (args: ReadonlyArray<string>, timeoutMs = 10_000) =>
@@ -146,6 +144,21 @@ export const make = Effect.gen(function* () {
     return Option.none();
   });
 
+  // As in GitLabCli, an environment token is the login for glab's default host only. Without a host
+  // variable, glab takes that host from its `host` setting.
+  const configuredDefaultHost = yield* Cache.makeWith(
+    (_: "host") =>
+      glab(["config", "get", "host"]).pipe(
+        Effect.map((host) => GitLabCli.hostOf(host || "gitlab.com")),
+      ),
+    { capacity: 1, timeToLive: () => TOKEN_TTL },
+  );
+  const environmentHost = GitLabCli.environmentHost(environment);
+  const defaultHost =
+    environmentHost === undefined
+      ? Cache.get(configuredDefaultHost, "host").pipe(Effect.option)
+      : Effect.succeedSome(GitLabCli.hostOf(environmentHost));
+
   const cache = yield* Cache.makeWith(
     (host: string) => lookup(host).pipe(Effect.orElseSucceed(() => Option.none())),
     {
@@ -156,11 +169,12 @@ export const make = Effect.gen(function* () {
   );
 
   return GitLabCredentials.of({
-    get: Effect.fn("GitLabCredentials.get")((host) => {
+    get: Effect.fn("GitLabCredentials.get")(function* (host) {
       const normalized = host.trim().toLowerCase();
-      return environmentToken !== undefined && normalized === environmentHost
-        ? Effect.succeedSome(Redacted.make(environmentToken))
-        : Cache.get(cache, normalized);
+      if (environmentToken !== undefined && Option.contains(yield* defaultHost, normalized)) {
+        return Option.some(Redacted.make(environmentToken));
+      }
+      return yield* Cache.get(cache, normalized);
     }),
     invalidate: Effect.fn("GitLabCredentials.invalidate")((host) =>
       Cache.invalidate(cache, host.trim().toLowerCase()),

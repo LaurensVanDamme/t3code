@@ -119,18 +119,28 @@ describe("GitLabCredentials", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("answers only glab's default host with the environment token", () => {
-    const { layer, runs } = harness(
-      { "gitlab.com": { token: "stored" } },
-      { environment: { GITLAB_TOKEN: "from-env", GITLAB_HOST: "https://gitlab.example.com" } },
-    );
-    return Effect.gen(function* () {
-      expect(yield* token("gitlab.example.com")).toEqual(Option.some("from-env"));
-      expect(runs).toEqual([]);
-      expect(yield* token("gitlab.com")).toEqual(Option.some("stored"));
-      expect(yield* token("attacker.example")).toEqual(Option.none());
-    }).pipe(Effect.provide(layer));
-  });
+  it.effect.each([
+    { from: "GITLAB_HOST", environment: { GITLAB_HOST: "https://gitlab.example.com" }, config: {} },
+    { from: "GL_HOST", environment: { GL_HOST: "https://gitlab.example.com" }, config: {} },
+    {
+      from: "glab's host setting",
+      environment: {},
+      config: { "": { host: "gitlab.example.com" } },
+    },
+  ])(
+    "answers only glab's default host, from $from, with the environment token",
+    ({ environment, config }) => {
+      const { layer } = harness(
+        { ...config, "gitlab.com": { token: "stored" } },
+        { environment: { GITLAB_TOKEN: "from-env", ...environment } },
+      );
+      return Effect.gen(function* () {
+        expect(yield* token("gitlab.example.com")).toEqual(Option.some("from-env"));
+        expect(yield* token("gitlab.com")).toEqual(Option.some("stored"));
+        expect(yield* token("attacker.example")).toEqual(Option.none());
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("refreshes an OAuth login through an API call before reading it", () => {
     const { layer, runs } = harness(

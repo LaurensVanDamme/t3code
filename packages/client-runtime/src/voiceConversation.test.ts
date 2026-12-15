@@ -216,8 +216,8 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
   }
 });
 
-it("stops speaking when the user talks over it and reads only what streams after", async () => {
-  const started = deferred<void>();
+it("stops speaking when the user talks over it and drops the rest of that reply", async () => {
+  let started = deferred<void>();
   const stop = vi.fn();
   const prepare = vi.fn(async (): Promise<SpeechPlayback> => ({
     play: async () => started.resolve(),
@@ -256,14 +256,34 @@ it("stops speaking when the user talks over it and reads only what streams after
   expect(phase()).toBe("capturing");
   expect(stop).toHaveBeenCalled();
   expect(capture.start).toHaveBeenCalledTimes(1);
+  expect(capture.start).toHaveBeenCalledWith({ preroll: true });
   expect(cue).not.toHaveBeenCalled();
 
   conversation.update([{ id: "reply", text: "One. Two. Three. Four.\n\nFive. Six", done: false }]);
   levels(0.01, VOICE_CONVERSATION_TIMINGS.silenceMs / 50);
   expect(capture.finish).toHaveBeenCalledTimes(1);
   expect(prepare).toHaveBeenCalledTimes(2);
-  conversation.captureSettled("sent");
+  // Nothing was said, so the reply goes on with what streamed meanwhile.
+  started = deferred<void>();
+  conversation.captureSettled("empty");
   expect(prepare).toHaveBeenCalledTimes(3);
   expect(prepare).toHaveBeenLastCalledWith("Five.", expect.any(AbortSignal));
+  await started.promise;
+  await Promise.resolve();
+
+  levels(0.5, 11);
+  expect(phase()).toBe("capturing");
+  conversation.update([
+    { id: "reply", text: "One. Two. Three. Four.\n\nFive. Six. Seven. Eight", done: false },
+  ]);
+  levels(0.01, VOICE_CONVERSATION_TIMINGS.silenceMs / 50);
+  conversation.captureSettled("sent");
+  expect(phase()).toBe("following-up");
+  conversation.update([
+    { id: "reply", text: "One. Two. Three. Four.\n\nFive. Six. Seven. Eight.", done: true },
+    { id: "answer", text: "Stopped.", done: true },
+  ]);
+  expect(prepare).toHaveBeenCalledTimes(4);
+  expect(prepare).toHaveBeenLastCalledWith("Stopped.", expect.any(AbortSignal));
   conversation.dispose();
 });

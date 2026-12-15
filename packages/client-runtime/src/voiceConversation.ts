@@ -85,9 +85,12 @@ export function takeSpokenText(
 export function createVoiceConversation(deps: {
   readonly prepare: (text: string, signal: AbortSignal) => Promise<SpeechPlayback>;
   readonly cue: (kind: "listen" | "stop") => void;
-  /** Dictation into the thread's composer; `finish` sends what it transcribes. */
+  /**
+   * Dictation into the thread's composer; `finish` sends what it transcribes. A capture started
+   * with `preroll` begins with the audio from just before it, as speech is already under way.
+   */
   readonly capture: {
-    readonly start: () => void;
+    readonly start: (options?: { readonly preroll: boolean }) => void;
     readonly cancel: () => void;
     readonly finish: () => void;
   };
@@ -121,6 +124,8 @@ export function createVoiceConversation(deps: {
   let busy = false;
   // A turn ended and the conversation has not listened since.
   let replyEnded = false;
+  // The open capture interrupted speech.
+  let interrupted = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending = "";
   let playback: SpeechPlayback | null = null;
@@ -201,13 +206,15 @@ export function createVoiceConversation(deps: {
   const bargeIn = () => {
     skipReplies(false);
     halt("capturing");
+    interrupted = true;
     after(MAX_CAPTURE_MS, send);
-    deps.capture.start();
+    deps.capture.start({ preroll: true });
   };
 
   /** Opens a capture window of `ms`; `onTimeout` runs when nobody spoke in it. */
   const openWindow = (phase: "listening" | "following-up", ms: number, onTimeout: () => void) => {
     clearTimer();
+    interrupted = false;
     deps.capture.start();
     publish(phase);
     after(ms, () => {
@@ -364,6 +371,11 @@ export function createVoiceConversation(deps: {
         halt();
         deps.onError(null);
         return;
+      }
+      // The rest of a reply the user talked over answers what came before what they said.
+      if (outcome === "sent" && interrupted) {
+        skipReplies(true);
+        pending = "";
       }
       if (snapshot.phase === "sending" && !pending && deps.canListen()) {
         if (outcome === "sent") {

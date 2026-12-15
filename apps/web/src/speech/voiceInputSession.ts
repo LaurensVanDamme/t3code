@@ -28,6 +28,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
+import type { PcmPreroll } from "./browserPcmCapture";
 import {
   createAppleSpeechVoiceInputPlatform,
   createBrowserVoiceInputPlatform,
@@ -74,6 +75,8 @@ export type VoiceInputTarget = {
   readonly readDraft: () => DraftInput | null;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => void;
   readonly readContext: () => VoiceRecordingContext;
+  /** 16 kHz audio from before the recording that it starts with, such as speech that started it. */
+  readonly takePreroll?: PcmPreroll | undefined;
 };
 
 export type VoiceInputSessionSnapshot = {
@@ -196,6 +199,7 @@ export class VoiceInputSession {
         };
       },
       getMicrophoneId: chooseRecordingMicrophone,
+      takePreroll: () => this.target?.takePreroll?.() ?? [],
       onLevel: (level: number) => {
         this.levelHistory.copyWithin(0, 1);
         this.levelHistory[VOICE_LEVEL_HISTORY - 1] = level;

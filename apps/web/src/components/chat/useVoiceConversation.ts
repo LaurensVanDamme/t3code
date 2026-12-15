@@ -19,7 +19,8 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { registerCommands } from "~/shortcuts/dispatcher";
-import { openMicrophoneMeter } from "~/speech/microphoneMeter";
+import type { PcmPreroll } from "~/speech/browserPcmCapture";
+import { createMicrophonePreroll, openMicrophoneMeter } from "~/speech/microphoneMeter";
 import { createSpeechPlayback, readAloudController } from "~/speech/readAloud";
 import { playVoiceCue } from "~/speech/voiceCue";
 import {
@@ -46,7 +47,8 @@ function voiceReplies(rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): Vo
  * once it has started; a start that leaves the dictation idle reports `notStarted`.
  */
 function createVoiceCapture(speech: {
-  readonly start: () => Promise<void>;
+  /** `preroll` starts the recording with the microphone meter's latest audio. */
+  readonly start: (preroll: boolean) => Promise<void>;
   readonly cancel: () => void;
   readonly phase: () => VoiceInputPhase;
   /** The dictation's phase now, which the rendered `phase` can trail. */
@@ -58,11 +60,11 @@ function createVoiceCapture(speech: {
   let active = false;
   let starts = 0;
   return {
-    start: () => {
+    start: (options?: { readonly preroll: boolean }) => {
       armed = true;
       active = false;
       const attempt = ++starts;
-      void speech.start().finally(() => {
+      void speech.start(options?.preroll === true).finally(() => {
         if (attempt !== starts || !armed || active || speech.livePhase() !== "idle") return;
         armed = false;
         speech.notStarted();
@@ -118,7 +120,7 @@ export function useVoiceConversation(input: {
   /** The thread is running a turn. */
   busy: boolean;
   speech: {
-    start(): Promise<void>;
+    start(options?: { readonly takePreroll?: PcmPreroll }): Promise<void>;
     cancel(): void;
     readonly state: VoiceInputState;
     readPhase(): VoiceInputPhase;
@@ -170,7 +172,12 @@ export function useVoiceConversation(input: {
   });
   const readThreadRef = useStableCallback(() => threadRef);
   const readBusy = useStableCallback(() => input.busy);
-  const startSpeech = useStableCallback(() => speech.start());
+  const [preroll] = useState(createMicrophonePreroll);
+  const startSpeech = useStableCallback((withPreroll: boolean) => {
+    if (!withPreroll) return speech.start();
+    preroll.hold();
+    return speech.start({ takePreroll: preroll.take });
+  });
   const cancelSpeech = useStableCallback(() => speech.cancel());
   const readSpeechPhase = useStableCallback(() => speech.state.phase);
   const readLiveSpeechPhase = useStableCallback(() => speech.readPhase());
@@ -226,7 +233,7 @@ export function useVoiceConversation(input: {
     // Opening the meter asks for microphone permission as the conversation starts.
     const meter = new AbortController();
     let closeMeter: (() => void) | null = null;
-    openMicrophoneMeter(conversation.level, meter.signal).then(
+    openMicrophoneMeter(conversation.level, preroll.push, meter.signal).then(
       (close) => {
         if (meter.signal.aborted) close();
         else closeMeter = close;
@@ -243,7 +250,16 @@ export function useVoiceConversation(input: {
       // Leaving the thread, or a composer that unmounts, ends its conversation.
       endVoiceConversation(threadKey);
     };
-  }, [conversation, failMicrophone, offerSettings, on, readBusy, readThreadRef, threadKey]);
+  }, [
+    conversation,
+    failMicrophone,
+    offerSettings,
+    on,
+    preroll,
+    readBusy,
+    readThreadRef,
+    threadKey,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the conversation outside React when the thread's turn ends
   useEffect(() => {

@@ -25,7 +25,7 @@ import type { CloudSpeechModelId, CloudSpeechProvider } from "@t3tools/contracts
 import * as Schema from "effect/Schema";
 
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";
-import { createBrowserPcmCapture } from "./browserPcmCapture";
+import { createBrowserPcmCapture, type PcmPreroll } from "./browserPcmCapture";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { msg } from "gt-react";
 import { messageFromError, translatableMessage } from "@t3tools/client-runtime/errors";
@@ -47,6 +47,7 @@ export function createBrowserVoiceInputPlatform(input: {
   readonly onLevel: (level: number) => void;
   readonly onText: (text: SpeechStreamText) => void;
   readonly onError: (failure: VoiceInputFailure) => void;
+  readonly takePreroll?: PcmPreroll;
 }) {
   return createBrowserPcmCapture(input, async (options, canStream) => {
     const onStatus = input.getStatusListener?.();
@@ -179,6 +180,7 @@ export function createAppleSpeechVoiceInputPlatform(input: {
   readonly getMicrophoneId: () => string | Promise<string>;
   readonly onLevel: (level: number) => void;
   readonly onError: (failure: VoiceInputFailure) => void;
+  readonly takePreroll?: PcmPreroll;
 }) {
   return createBrowserPcmCapture(input, async ({ signal }) => {
     const appleSpeech = window.desktopBridge?.appleSpeech;

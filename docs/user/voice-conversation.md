@@ -32,7 +32,7 @@ It only listens when the composer is empty and no approval or question from the 
 
 ## Interrupting
 
-Talk over a reply to stop it, then keep talking: what you say is captured and sent like any other turn. Your first word or two may be missed, so start with something you don't mind losing or repeat it.
+Talk over a reply to stop it, then keep talking: what you say, from your first word, is captured and sent like any other turn, and the rest of that reply is not read.
 
 Typing and sending a message also stops the reply being read, and the rest of that reply is not read.
 

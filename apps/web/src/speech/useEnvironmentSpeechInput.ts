@@ -55,6 +55,7 @@ import {
   type VoiceInputSessionActivity,
   type VoiceInputTarget,
 } from "./voiceInputSession";
+import type { PcmPreroll } from "./browserPcmCapture";
 
 /** A product name, shown untranslated. */
 export const APPLE_SPEECH_LABEL = "Apple Speech";
@@ -383,7 +384,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     session.queueSubmission(latestRef.current.input.ownerKey, submit);
   });
 
-  const createTarget = useStableCallback((): VoiceInputTarget => {
+  const createTarget = useStableCallback((takePreroll?: PcmPreroll): VoiceInputTarget => {
     const owner = latestRef.current.input.ownerKey;
     const readContext = () => {
       const current = latestRef.current;
@@ -436,6 +437,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         latestRef.current.input.commitDraft(text, selection);
       },
       readContext: () => (live() ? readContext() : startContext),
+      takePreroll,
     };
   });
 
@@ -571,12 +573,13 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     },
   );
 
-  const start = useStableCallback(async () => {
+  /** `takePreroll` gives audio from before the recording that it starts with. */
+  const start = useStableCallback(async (options?: { readonly takePreroll?: PcmPreroll }) => {
     if (latestRef.current.input.disabled || (session && voiceInputBlocksSubmission(session.state)))
       return;
     if (session !== destinationSession && session?.state.phase === "error") session.cancel();
     if (rawAudio) {
-      if (destinationSession) await destinationSession.start(createTarget());
+      if (destinationSession) await destinationSession.start(createTarget(options?.takePreroll));
       return;
     }
     if (setup.downloading) {
@@ -621,7 +624,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const request = ++startRequestRef.current;
     const owner = latestRef.current.input.ownerKey;
     if (onDevice || cloudProvider) {
-      await destinationSession.start(createTarget());
+      await destinationSession.start(createTarget(options?.takePreroll));
       return;
     }
     if (!prepared) return;
@@ -669,7 +672,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     }
 
     await destinationSession.start(
-      createTarget(),
+      createTarget(options?.takePreroll),
       (latestStatus) => void handleStatus(latestStatus),
     );
   });

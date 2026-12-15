@@ -18,6 +18,9 @@ import {
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
+/** 16 kHz audio from before a recording that it starts with. */
+export type PcmPreroll = () => ReadonlyArray<Float32Array<ArrayBuffer>>;
+
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
 };
@@ -27,6 +30,7 @@ export function createBrowserPcmCapture(
     readonly getMicrophoneId: () => string | Promise<string>;
     readonly onLevel: (level: number) => void;
     readonly onError: (failure: VoiceInputFailure) => void;
+    readonly takePreroll?: PcmPreroll;
   },
   prepare: (
     options: VoiceTranscriptionOptions,
@@ -146,6 +150,10 @@ export function createBrowserPcmCapture(
       }
     },
     record: () => {
+      for (const pcm of input.takePreroll?.() ?? []) {
+        if (feed) feed(pcm);
+        else chunks.push(pcm);
+      }
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- AudioWorklet MessagePorts do not accept a target origin
       worklet?.port.postMessage("start");
     },

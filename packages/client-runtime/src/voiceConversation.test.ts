@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { SpeechPlayback } from "./readAloud.ts";
-import { createVoiceConversation, takeSpokenText } from "./voiceConversation.ts";
+import {
+  createVoiceConversation,
+  takeSpokenText,
+  VOICE_CONVERSATION_TIMINGS,
+} from "./voiceConversation.ts";
 
 function deferred<A>() {
   let resolve: (value: A) => void = () => {};
@@ -69,12 +73,16 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
   }));
   const conversation = createVoiceConversation({
     prepare,
+    cue: () => {},
+    capture: { start: () => {}, cancel: () => {}, finish: () => {} },
+    canListen: () => true,
+    timings: () => VOICE_CONVERSATION_TIMINGS,
     onSpeakingStart: () => {},
     onError: () => {},
   });
   const finished = { id: "finished", text: "Already answered.", done: true };
   const reply = { id: "reply", text: "One. Two. Thr", done: false };
-  conversation.start([finished, reply]);
+  conversation.start([finished, reply], true);
   await started.promise;
   expect(prepare).toHaveBeenCalledWith("One. Two.", expect.any(AbortSignal));
 
@@ -95,4 +103,81 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
     { id: "answer", text: "New answer.", done: true },
   ]);
   expect(prepare).toHaveBeenLastCalledWith("New answer.", expect.any(AbortSignal));
+});
+
+it("listens after a turn, gives up on silence, sends after a pause and follows up", () => {
+  vi.useFakeTimers();
+  try {
+    const cue = vi.fn();
+    const capture = { start: vi.fn(), cancel: vi.fn(), finish: vi.fn() };
+    const conversation = createVoiceConversation({
+      prepare: vi.fn(),
+      cue,
+      capture,
+      canListen: () => true,
+      timings: () => VOICE_CONVERSATION_TIMINGS,
+      onSpeakingStart: () => {},
+      onError: () => {},
+    });
+    const { listenMs, followUpMs, silenceMs } = VOICE_CONVERSATION_TIMINGS;
+    const levels = (level: number, count: number) => {
+      for (let index = 0; index < count; index++) conversation.level(level);
+    };
+    const turn = () => {
+      conversation.setBusy(true);
+      conversation.setBusy(false);
+    };
+    const phase = () => conversation.getSnapshot().phase;
+
+    conversation.start([], true);
+    conversation.setBusy(false);
+    expect(cue).toHaveBeenLastCalledWith("listen");
+    expect(capture.start).toHaveBeenCalledTimes(1);
+    expect(phase()).toBe("listening");
+
+    levels(0.01, 20);
+    vi.advanceTimersByTime(listenMs);
+    expect(capture.cancel).toHaveBeenCalledTimes(1);
+    expect(cue).toHaveBeenLastCalledWith("stop");
+    expect(phase()).toBe("waiting");
+
+    turn();
+    levels(0.5, 3);
+    expect(phase()).toBe("listening");
+    levels(0.5, 1);
+    expect(phase()).toBe("capturing");
+    // The window ends once speech starts.
+    vi.advanceTimersByTime(listenMs);
+    expect(phase()).toBe("capturing");
+    levels(0.01, silenceMs / 50 - 1);
+    expect(capture.finish).not.toHaveBeenCalled();
+    levels(0.01, 1);
+    expect(capture.finish).toHaveBeenCalledTimes(1);
+    expect(phase()).toBe("sending");
+
+    // The composer reports the conversation's own send.
+    conversation.messageSent();
+    expect(phase()).toBe("sending");
+
+    conversation.captureSettled("sent");
+    expect(phase()).toBe("following-up");
+    expect(capture.start).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(followUpMs);
+    expect(capture.cancel).toHaveBeenCalledTimes(2);
+    expect(cue).toHaveBeenCalledTimes(3);
+    expect(phase()).toBe("waiting");
+
+    turn();
+    levels(0.5, 4);
+    levels(0.01, silenceMs / 50);
+    expect(phase()).toBe("sending");
+    conversation.captureSettled("empty");
+    expect(phase()).toBe("listening");
+    expect(capture.start).toHaveBeenCalledTimes(5);
+    expect(cue).toHaveBeenCalledTimes(4);
+    conversation.dispose();
+    expect(capture.cancel).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

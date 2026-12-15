@@ -1,8 +1,14 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   createVoiceConversation,
+  VOICE_CONVERSATION_TIMINGS,
   type VoiceReply,
 } from "@t3tools/client-runtime/voice-conversation";
+import {
+  MICROPHONE_PERMISSION_ERROR,
+  type VoiceInputPhase,
+  type VoiceInputState,
+} from "@t3tools/client-runtime/voice-input";
 import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
@@ -13,7 +19,9 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { registerCommands } from "~/shortcuts/dispatcher";
+import { openMicrophoneMeter } from "~/speech/microphoneMeter";
 import { createSpeechPlayback, readAloudController } from "~/speech/readAloud";
+import { playVoiceCue } from "~/speech/voiceCue";
 import {
   endVoiceConversation,
   toggleVoiceConversation,
@@ -34,27 +42,108 @@ function voiceReplies(rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): Vo
 }
 
 /**
+ * The dictation a conversation asked for. `observe` reads how it ended from the dictation's phase,
+ * once it has started: a capture that never starts is left to the conversation's window.
+ */
+function createVoiceCapture(speech: {
+  readonly start: () => void;
+  readonly cancel: () => void;
+  readonly phase: () => VoiceInputPhase;
+  readonly send: () => void;
+}) {
+  let armed = false;
+  let active = false;
+  return {
+    start: () => {
+      armed = true;
+      active = false;
+      speech.start();
+    },
+    cancel: () => {
+      armed = false;
+      speech.cancel();
+    },
+    // A capture still preparing sends once it records, in `observe`.
+    finish: () => {
+      if (speech.phase() === "recording") speech.send();
+    },
+    observe(
+      phase: VoiceInputPhase,
+      errorCode: VoiceInputState["errorCode"],
+      conversation: ReturnType<typeof createVoiceConversation>,
+    ) {
+      if (!armed) return;
+      const sending = conversation.getSnapshot().phase === "sending";
+      if (phase === "idle") {
+        if (!active) return;
+        armed = false;
+        conversation.captureSettled(sending ? "sent" : "cancelled");
+        return;
+      }
+      if (phase === "error") {
+        armed = false;
+        if (errorCode !== "no-speech") {
+          conversation.captureSettled("failed");
+          return;
+        }
+        speech.cancel();
+        conversation.captureSettled("empty");
+        return;
+      }
+      active = true;
+      if (phase === "recording" && sending) speech.send();
+    },
+  };
+}
+
+/**
  * Voice conversation for one thread's composer: while it is on, reads the thread's replies aloud as
- * they stream. Streamed text reaches the conversation outside React, so the composer does not
- * render per delta. `enabled` is false where the thread cannot have one, such as a draft.
+ * they stream, then listens through the composer's dictation and sends what the user says. Streamed
+ * text and microphone levels reach the conversation outside React, so the composer does not render
+ * per delta or level. `enabled` is false where the thread cannot have one, such as a draft.
  */
 export function useVoiceConversation(input: {
   threadRef: ScopedThreadRef;
   threadKey: string;
   enabled: boolean;
+  /** The thread is running a turn. */
+  busy: boolean;
+  speech: {
+    start(): Promise<void>;
+    cancel(): void;
+    readonly state: VoiceInputState;
+  };
+  /** Sends the composer once the dictation under way lands. */
+  sendByVoice(): void;
+  /** False while the composer holds a draft, attachments or a pending request. */
+  canListen(): boolean;
 }) {
   const m = useMessages();
   const navigate = useNavigate();
   const hiddenThread = use(HiddenThreadContext);
   const backgroundThread = use(BackgroundThreadContext);
   const view = useOwnerWindow();
-  const { threadRef, threadKey, enabled } = input;
+  const { threadRef, threadKey, enabled, speech } = input;
   const on = useVoiceConversationOn(threadKey) && enabled;
   const fail = useStableCallback((error: unknown) => {
+    // A failed capture leaves its error in the composer.
+    if (error !== null)
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not read aloud")),
+        description: thrownErrorMessage(error, m) ?? undefined,
+      });
+    endVoiceConversation(threadKey);
+  });
+  const failMicrophone = useStableCallback((error: unknown) => {
+    const name = typeof error === "object" && error !== null && "name" in error && error.name;
     toastManager.add({
       type: "error",
-      title: m(msg("Could not read aloud")),
-      description: thrownErrorMessage(error, m) ?? undefined,
+      title: m(msg("Could not access the microphone.")),
+      description:
+        name === "NotAllowedError"
+          ? m(MICROPHONE_PERMISSION_ERROR)
+          : (thrownErrorMessage(error, m) ?? undefined),
     });
     endVoiceConversation(threadKey);
   });
@@ -70,18 +159,35 @@ export function useVoiceConversation(input: {
     });
   });
   const readThreadRef = useStableCallback(() => threadRef);
-  const [conversation] = useState(() =>
-    createVoiceConversation({
+  const readBusy = useStableCallback(() => input.busy);
+  const startSpeech = useStableCallback(() => void speech.start());
+  const cancelSpeech = useStableCallback(() => speech.cancel());
+  const readSpeechPhase = useStableCallback(() => speech.state.phase);
+  const sendByVoice = useStableCallback(() => input.sendByVoice());
+  const canListen = useStableCallback(() => input.canListen());
+  const [{ conversation, capture }] = useState(() => {
+    const capture = createVoiceCapture({
+      start: startSpeech,
+      cancel: cancelSpeech,
+      phase: readSpeechPhase,
+      send: sendByVoice,
+    });
+    const conversation = createVoiceConversation({
       prepare: (text, signal) =>
         createSpeechPlayback(
           text,
           { ...getClientSettings().readAloud, skipCodeBlocks: true },
           signal,
         ),
+      cue: playVoiceCue,
+      capture,
+      canListen,
+      timings: () => VOICE_CONVERSATION_TIMINGS,
       onSpeakingStart: () => readAloudController.stop(),
       onError: (error) => fail(error),
-    }),
-  );
+    });
+    return { conversation, capture };
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs the conversation's audio and follows the thread's streamed text outside React
   useEffect(() => {
@@ -92,17 +198,42 @@ export function useVoiceConversation(input: {
       return;
     }
     const atom = environmentThreadDetails.visibleTurnItemsAtom(readThreadRef());
-    conversation.start(voiceReplies(appAtomRegistry.get(atom)));
+    conversation.start(voiceReplies(appAtomRegistry.get(atom)), readBusy());
     const unsubscribe = appAtomRegistry.subscribe(atom, (rows) =>
       conversation.update(voiceReplies(rows)),
     );
+    // Opening the meter asks for microphone permission as the conversation starts.
+    const meter = new AbortController();
+    let closeMeter: (() => void) | null = null;
+    openMicrophoneMeter(conversation.level, meter.signal).then(
+      (close) => {
+        if (meter.signal.aborted) close();
+        else closeMeter = close;
+      },
+      (error: unknown) => {
+        if (!meter.signal.aborted) failMicrophone(error);
+      },
+    );
     return () => {
+      meter.abort();
+      closeMeter?.();
       unsubscribe();
       conversation.dispose();
       // Leaving the thread, or a composer that unmounts, ends its conversation.
       endVoiceConversation(threadKey);
     };
-  }, [conversation, offerSettings, on, readThreadRef, threadKey]);
+  }, [conversation, failMicrophone, offerSettings, on, readBusy, readThreadRef, threadKey]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the conversation outside React when the thread's turn ends
+  useEffect(() => {
+    if (on) conversation.setBusy(input.busy);
+  }, [conversation, input.busy, on]);
+
+  const { phase: speechPhase, errorCode: speechErrorCode } = speech.state;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports how the dictation the conversation started ended
+  useEffect(() => {
+    if (on) capture.observe(speechPhase, speechErrorCode, conversation);
+  }, [capture, conversation, on, speechErrorCode, speechPhase]);
 
   const toggleShortcut = useStableCallback((event: KeyboardEvent) => {
     event.preventDefault();

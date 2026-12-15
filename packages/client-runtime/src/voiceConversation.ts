@@ -4,7 +4,25 @@ import type { SpeechPlayback } from "./readAloud.ts";
 /** An assistant reply as it streams; `done` once it stops changing. */
 export type VoiceReply = { readonly id: string; readonly text: string; readonly done: boolean };
 
-export type VoiceConversationPhase = "waiting" | "speaking";
+export type VoiceConversationPhase =
+  | "waiting"
+  | "speaking"
+  | "listening"
+  | "capturing"
+  | "sending"
+  | "following-up";
+
+/** How a capture the conversation started ended. */
+export type VoiceCaptureOutcome = "sent" | "empty" | "failed" | "cancelled";
+
+export const VOICE_CONVERSATION_TIMINGS = { listenMs: 5000, followUpMs: 4000, silenceMs: 800 };
+
+// Microphone levels on the worklet's scale (smoothed RMS×4, 0..1), about 20 a second. Tuned against
+// the webrtcvad thresholds of the voice mode prototype: speech is 4 loud levels out of the last 6.
+const SPEECH_LEVEL = 0.12;
+const SPEECH_WINDOW = 6;
+const SPEECH_LOUD_LEVELS = 4;
+const LEVEL_INTERVAL_MS = 50;
 
 type VoiceConversationSnapshot = { readonly phase: VoiceConversationPhase };
 
@@ -50,20 +68,38 @@ export function takeSpokenText(
 }
 
 /**
- * Reads a thread's replies aloud sentence by sentence as they stream, through `prepare`, with at
- * most one segment prepared ahead of the one playing.
+ * A voice conversation in one thread. Reads replies aloud sentence by sentence as they stream,
+ * through `prepare`, with at most one segment prepared ahead of the one playing. Once a turn has
+ * ended and everything is spoken, it listens through `capture`, finishes the capture after a pause
+ * in speech, and listens a little longer after each send for a follow-up.
  */
 export function createVoiceConversation(deps: {
   readonly prepare: (text: string, signal: AbortSignal) => Promise<SpeechPlayback>;
+  readonly cue: (kind: "listen" | "stop") => void;
+  /** Dictation into the thread's composer; `finish` sends what it transcribes. */
+  readonly capture: {
+    readonly start: () => void;
+    readonly cancel: () => void;
+    readonly finish: () => void;
+  };
+  /** False while the composer holds something voice must not send or answer. */
+  readonly canListen: () => boolean;
+  readonly timings: () => { listenMs: number; followUpMs: number; silenceMs: number };
   /** Called when speech starts after a quiet moment, so other speech can stop. */
   readonly onSpeakingStart: () => void;
+  /** Speech failed with `error`, or a capture failed (null) where the composer shows why. */
   readonly onError: (error: unknown) => void;
 }) {
   let snapshot: VoiceConversationSnapshot = { phase: "waiting" };
   const listeners = new Set<() => void>();
+  // Loudness of the latest levels, and the run of quiet ones; both start over with each phase.
+  let recentLevels: boolean[] = [];
+  let quietLevels = 0;
   const publish = (phase: VoiceConversationPhase) => {
     if (snapshot.phase === phase) return;
     snapshot = { phase };
+    recentLevels = [];
+    quietLevels = 0;
     for (const listener of listeners) listener();
   };
   // Infinity once a reply is spoken through or skipped.
@@ -71,11 +107,25 @@ export function createVoiceConversation(deps: {
   // How much of each reply the boundary precheck has looked at.
   const seenLength = new Map<string, number>();
   let started = false;
+  let busy = false;
+  // A turn ended and the conversation has not listened since.
+  let replyEnded = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   let pending = "";
   let playback: SpeechPlayback | null = null;
   let next: Promise<SpeechPlayback> | null = null;
   // One per uninterrupted speaking run, so an environment's catalog is fetched once per run.
   let owner: AbortController | null = null;
+
+  const clearTimer = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+
+  const captureOpen = () =>
+    snapshot.phase === "listening" ||
+    snapshot.phase === "capturing" ||
+    snapshot.phase === "following-up";
 
   const take = (signal: AbortSignal) => {
     // Platform voices cap an utterance's length, so a long backlog is read in pieces.
@@ -89,6 +139,7 @@ export function createVoiceConversation(deps: {
   };
 
   const halt = () => {
+    clearTimer();
     owner?.abort();
     owner = null;
     playback?.stop();
@@ -100,6 +151,30 @@ export function createVoiceConversation(deps: {
     next = null;
     pending = "";
     publish("waiting");
+  };
+
+  /** Opens a capture window of `ms`; `onTimeout` runs when nobody spoke in it. */
+  const openWindow = (phase: "listening" | "following-up", ms: number, onTimeout: () => void) => {
+    clearTimer();
+    deps.capture.start();
+    publish(phase);
+    // oxlint-disable-next-line effecttsgo/global-timers -- The conversation runs outside an Effect runtime.
+    timer = setTimeout(() => {
+      timer = null;
+      deps.capture.cancel();
+      publish("waiting");
+      onTimeout();
+    }, ms);
+  };
+
+  const listen = () => openWindow("listening", deps.timings().listenMs, () => deps.cue("stop"));
+
+  const maybeListen = () => {
+    if (!started || snapshot.phase !== "waiting" || owner || pending) return;
+    if (!replyEnded || busy || !deps.canListen()) return;
+    replyEnded = false;
+    deps.cue("listen");
+    listen();
   };
 
   const speak = async (run: AbortController) => {
@@ -121,6 +196,7 @@ export function createVoiceConversation(deps: {
       }
       owner = null;
       publish("waiting");
+      maybeListen();
     } catch (error) {
       if (owner !== run) return;
       halt();
@@ -130,6 +206,14 @@ export function createVoiceConversation(deps: {
 
   const pump = () => {
     if (!started || !pending) return;
+    // What arrives while the user speaks or their words are sent plays once the send settles.
+    if (snapshot.phase === "capturing" || snapshot.phase === "sending") return;
+    if (snapshot.phase === "listening" || snapshot.phase === "following-up") {
+      // Speech pre-empts the window. A reply's late tail still owes the user a turn to listen.
+      if (snapshot.phase === "listening" && !busy) replyEnded = true;
+      clearTimer();
+      deps.capture.cancel();
+    }
     if (owner) {
       if (playback && !next) next = take(owner.signal);
       return;
@@ -169,25 +253,85 @@ export function createVoiceConversation(deps: {
         listeners.delete(listener);
       };
     },
-    /** Starts with the thread's replies: finished ones are not read, a streaming one is. */
-    start(latest: ReadonlyArray<VoiceReply>) {
+    /**
+     * Starts with the thread's replies: finished ones are not read, a streaming one is. In an idle
+     * thread it listens right away.
+     */
+    start(latest: ReadonlyArray<VoiceReply>, threadBusy: boolean) {
       started = true;
+      busy = threadBusy;
+      replyEnded = !threadBusy;
       for (const reply of latest) if (reply.done) consumed.set(reply.id, Infinity);
       update(latest);
+      maybeListen();
     },
     update,
+    /** Whether the thread is running a turn; a turn that ends lets the conversation listen. */
+    setBusy(threadBusy: boolean) {
+      if (busy === threadBusy) return;
+      busy = threadBusy;
+      replyEnded = !threadBusy;
+      maybeListen();
+    },
+    /** A microphone level, about 20 a second, on the worklet's scale (smoothed RMS×4, 0..1). */
+    level(level: number) {
+      const loud = level >= SPEECH_LEVEL;
+      if (snapshot.phase === "capturing") {
+        quietLevels = loud ? 0 : quietLevels + 1;
+        if (quietLevels * LEVEL_INTERVAL_MS < deps.timings().silenceMs) return;
+        publish("sending");
+        deps.capture.finish();
+        return;
+      }
+      if (snapshot.phase !== "listening" && snapshot.phase !== "following-up") return;
+      recentLevels.push(loud);
+      if (recentLevels.length > SPEECH_WINDOW) recentLevels.shift();
+      if (recentLevels.filter(Boolean).length < SPEECH_LOUD_LEVELS) return;
+      clearTimer();
+      publish("capturing");
+    },
+    /** How the capture the conversation started ended. */
+    captureSettled(outcome: VoiceCaptureOutcome) {
+      if (!captureOpen() && snapshot.phase !== "sending") return;
+      clearTimer();
+      if (outcome === "failed") {
+        halt();
+        deps.onError(null);
+        return;
+      }
+      if (snapshot.phase === "sending" && !pending && deps.canListen()) {
+        if (outcome === "sent") {
+          openWindow("following-up", deps.timings().followUpMs, () => {});
+          return;
+        }
+        // Nothing was recognized: listen again, without a cue.
+        if (outcome === "empty") {
+          listen();
+          return;
+        }
+      }
+      publish("waiting");
+      pump();
+    },
     /**
      * The user sent a message: stop speaking. The replies so far are never read again, even one
-     * that goes on streaming, since its rest answers what came before the message.
+     * that goes on streaming, since its rest answers what came before the message. The
+     * conversation's own send is not one of these.
      */
     messageSent() {
+      if (snapshot.phase === "sending") return;
+      // A capture under way is the composer's to finish: the user pressed Send.
       halt();
+      replyEnded = false;
       for (const id of consumed.keys()) consumed.set(id, Infinity);
     },
     /** Stops everything; `start` begins again. */
     dispose() {
+      if (captureOpen()) deps.capture.cancel();
       halt();
       started = false;
+      busy = false;
+      replyEnded = false;
       consumed.clear();
       seenLength.clear();
     },

@@ -1494,13 +1494,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const isComposerApprovalState = activePendingApproval !== null;
-  // A send declines the approvals shown here to redirect the agent, so it steers the waiting
-  // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
-  const followUpBehavior = pendingApprovals.some(
-    (approval) => !heldRequestIds.has(approval.requestId),
-  )
-    ? "steer"
-    : settings.followUpBehavior;
   const composerSuggestionsVisible = composerMenuOpen;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
   const activePendingUserInput = pendingUserInputs[0] ?? null;
@@ -2401,13 +2394,53 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // The chord is heard on the main window, so a pop-out's composer takes it only with focus.
     ...(backgroundThread || view !== window ? { targetRef: composerFormRef } : {}),
   });
+  const submitComposerRef = useRef<
+    (
+      dispatchMode?: ComposerDispatchMode,
+      submissionIntent?: ComposerSubmissionIntent,
+      options?: { readonly afterDictation?: boolean },
+    ) => void
+  >(() => {});
   const voiceConversationEnabled = routeKind === "server" && activeThread !== undefined;
   const voiceConversation = useVoiceConversation({
     threadRef: routeThreadRef,
     threadKey: scopedThreadKey(routeThreadRef),
     enabled: voiceConversationEnabled,
+    busy: phase === "running" || phase === "connecting",
+    speech: speechInput,
+    // Dictation is under way, so the send waits for its transcript. A steer starts a turn in an
+    // idle thread, so every voice send steers.
+    sendByVoice: () =>
+      submitComposerRef.current(
+        resolveComposerDispatchMode({
+          running: true,
+          alternateModifier: false,
+          activeTurnDefault: "steer",
+          canSteer,
+        }),
+      ),
+    // Voice never sends a half-typed draft or answers a question card.
+    canListen: () =>
+      readComposerSnapshot().value.trim() === "" &&
+      composerImages.length === 0 &&
+      composerFiles.length === 0 &&
+      pendingApprovals.length === 0 &&
+      pendingUserInputs.length === 0 &&
+      speechInput.available &&
+      !speechInput.blocksSubmission,
   });
-  const showVoiceConversation = voiceConversationEnabled && settings.readAloud.provider !== "off";
+  const showVoiceConversation =
+    voiceConversationEnabled &&
+    settings.readAloud.provider !== "off" &&
+    (voiceConversation.on || speechInput.available || speechInput.busyElsewhere);
+  // A send declines the approvals shown here to redirect the agent, so it steers the waiting
+  // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
+  // Voice conversation steers too, so the agent hears a follow-up while it works.
+  const followUpBehavior =
+    voiceConversation.on ||
+    pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId))
+      ? "steer"
+      : settings.followUpBehavior;
   // The level row stands in for an empty draft from the first sound until the transcript lands, so
   // stopping never flashes the placeholder. A draft that already had text stays readable, and its
   // level floats above the composer instead.
@@ -2735,13 +2768,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return hasMessageToSend;
   };
 
-  const submitComposerRef = useRef<
-    (
-      dispatchMode?: ComposerDispatchMode,
-      submissionIntent?: ComposerSubmissionIntent,
-      options?: { readonly afterDictation?: boolean },
-    ) => void
-  >(() => {});
   const submitComposer = (
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,

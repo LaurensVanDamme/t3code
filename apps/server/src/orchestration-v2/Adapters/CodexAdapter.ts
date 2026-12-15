@@ -2663,6 +2663,29 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ),
             withAppServerDeadline("config/read"),
           );
+        // Admin requirements (MDM, requirements.toml) are fixed for the app-server process.
+        let profileRequirements: boolean | undefined;
+        const readProfileRequirements = Effect.suspend(() =>
+          profileRequirements !== undefined
+            ? Effect.succeed(profileRequirements)
+            : client.request("configRequirements/read", undefined).pipe(
+                Effect.map(
+                  ({ requirements }) =>
+                    requirements?.allowedPermissionProfiles != null ||
+                    requirements?.defaultPermissions != null,
+                ),
+                Effect.tap((managed) =>
+                  Effect.sync(() => {
+                    profileRequirements = managed;
+                  }),
+                ),
+                // Unknown requirements keep the bare policy rather than risk granting more.
+                Effect.catch(() =>
+                  Effect.logDebug("Codex requirements read failed.").pipe(Effect.as(true)),
+                ),
+                withAppServerDeadline("configRequirements/read"),
+              ),
+        );
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -8903,12 +8926,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 withAppServerDeadline("config/read"),
               );
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
-            // Codex ignores the legacy table once `default_permissions` names a profile, so
-            // importing it then would grant more than the user's profile does.
-            const workspaceWrite =
+            // Codex ignores the legacy table once `default_permissions` or admin requirements select
+            // profiles, but config/read still returns it; importing it would grant more than Codex does.
+            const legacyWorkspaceWrite =
               config?.["default_permissions"] == null
                 ? (config?.sandbox_workspace_write ?? undefined)
                 : undefined;
+            const workspaceWrite =
+              legacyWorkspaceWrite === undefined || (yield* readProfileRequirements)
+                ? undefined
+                : legacyWorkspaceWrite;
             const mcpServerNames =
               config === undefined ? undefined : codexMcpServerNames(config.mcp_servers);
             const pinned = loadedConfig.get(threadId);

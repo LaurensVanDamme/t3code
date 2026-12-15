@@ -334,9 +334,17 @@ describe("CodexAdapter runtime policy", () => {
       extraRoots: [],
       sandboxPolicy: { type: "workspaceWrite" },
     },
+    {
+      name: "no legacy table under managed permission profiles",
+      runtimeMode: "auto" as const,
+      config: { sandbox_workspace_write: { writable_roots: ["/cache"], network_access: true } },
+      requirements: { allowedPermissionProfiles: { ":workspace": true } },
+      extraRoots: [],
+      sandboxPolicy: { type: "workspaceWrite" },
+    },
   ])(
     "starts $runtimeMode turns with $name from the Codex config",
-    ({ runtimeMode, config, extraRoots, sandboxPolicy }) =>
+    ({ runtimeMode, config, requirements, extraRoots, sandboxPolicy }) =>
       Effect.gen(function* () {
         const { thread, controller } = yield* openCodexHarness({
           scenario: `codex-workspace-write-${runtimeMode}`,
@@ -353,7 +361,11 @@ describe("CodexAdapter runtime policy", () => {
           },
           client: {
             onRequest: (method, _params, _ctrl, fallback) =>
-              method === "config/read" ? Effect.succeed({ config, origins: {} }) : fallback(),
+              method === "config/read"
+                ? Effect.succeed({ config, origins: {} })
+                : method === "configRequirements/read"
+                  ? Effect.succeed({ requirements: requirements ?? null })
+                  : fallback(),
           },
         });
         yield* thread.turn("fetch the docs");

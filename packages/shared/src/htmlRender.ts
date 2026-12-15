@@ -407,12 +407,9 @@ export interface HtmlRenderBox {
   readonly bottom: number;
 }
 
-/** Boxes are in the frame's viewport coordinates. */
+/** `bounds` is the whole selection, in the frame's viewport coordinates. */
 export interface HtmlRenderSelection {
   readonly text: string;
-  /** The last line box, where Cite sits. */
-  readonly rect: HtmlRenderBox;
-  /** The whole selection, so a visible start keeps Cite when the last line is scrolled away. */
   readonly bounds: HtmlRenderBox;
 }
 
@@ -438,12 +435,11 @@ export function readHtmlRenderSelection(data: unknown): HtmlRenderSelection | nu
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== SELECTION_CHANGED_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
-  const { text, rect, bounds } = params as Record<string, unknown>;
+  const { text, bounds } = params as Record<string, unknown>;
   if (typeof text !== "string") return undefined;
   if (text.trim().length === 0) return null;
-  const line = readHtmlRenderBox(rect);
   const box = readHtmlRenderBox(bounds);
-  return line && box ? { text, rect: line, bounds: box } : undefined;
+  return box ? { text, bounds: box } : undefined;
 }
 
 export function readHtmlRenderKeyDown(data: unknown):
@@ -557,14 +553,10 @@ var reportSelection=function(){
     return clearSelection();
   }
   if(pointerDown){pendingReport=true;return;}
-  var range=selection.getRangeAt(selection.rangeCount-1);
-  var rects=[].filter.call(range.getClientRects(),function(rect){return rect.width>0&&rect.height>0;});
-  var bounds=range.getBoundingClientRect();
-  var rect=rects[rects.length-1]||bounds;
+  var bounds=selection.getRangeAt(selection.rangeCount-1).getBoundingClientRect();
   cleared=false;
   postSelection({
     text:text,
-    rect:{left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom},
     bounds:{left:bounds.left,top:bounds.top,right:bounds.right,bottom:bounds.bottom}
   });
 };

@@ -1481,12 +1481,14 @@ describe("MessagesTimeline citations", () => {
         bubbles: true,
         detail: {
           text: "Quoted words",
-          rect: { left: 8, top: below, right: 120, bottom: below + 20 },
           bounds: { left: 8, top: 8, right: 300, bottom: below + 20 },
         },
       }),
     );
-    await userEvent.click(page.getByRole("button", { name: "Cite selection in composer" }));
+    const cite = page.getByRole("button", { name: "Cite selection in composer" });
+    const citeRect = (await cite.findElement()).getBoundingClientRect();
+    expect(citeRect.bottom).toBeLessThanOrEqual(viewport.getBoundingClientRect().bottom);
+    await userEvent.click(cite);
 
     expect(onCiteAssistantText).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -147,33 +147,29 @@ describe("readHtmlRenderImageRequest", () => {
 });
 
 describe("readHtmlRenderSelection", () => {
-  it("reads a selection with its bounds and last line box, a clear, and nothing else", () => {
+  it("reads a selection with its bounds, a clear, and nothing else", () => {
     const selection = (params: unknown, method = "t3/notifications/selection-changed") => ({
       jsonrpc: "2.0",
       method,
       params,
     });
-    const rect = { left: 8, top: 20, right: 120, bottom: 38 };
     const bounds = { left: 8, top: 0, right: 300, bottom: 38 };
-    expect(readHtmlRenderSelection(selection({ text: " Quoted\nwords ", rect, bounds }))).toEqual({
+    expect(readHtmlRenderSelection(selection({ text: " Quoted\nwords ", bounds }))).toEqual({
       text: " Quoted\nwords ",
-      rect,
       bounds,
     });
     expect(readHtmlRenderSelection(selection({ text: "" }))).toBeNull();
-    expect(readHtmlRenderSelection(selection({ text: " \n ", rect, bounds }))).toBeNull();
+    expect(readHtmlRenderSelection(selection({ text: " \n ", bounds }))).toBeNull();
     for (const params of [
-      { text: "Quoted", rect },
-      { text: "Quoted", rect: { ...rect, top: Number.NaN }, bounds },
-      { text: "Quoted", rect: { ...rect, right: 0 }, bounds },
-      { text: 1, rect, bounds },
+      { text: "Quoted" },
+      { text: "Quoted", bounds: { ...bounds, top: Number.NaN } },
+      { text: "Quoted", bounds: { ...bounds, right: 0 } },
+      { text: 1, bounds },
     ]) {
       expect(readHtmlRenderSelection(selection(params))).toBeUndefined();
     }
     expect(
-      readHtmlRenderSelection(
-        selection({ text: "Quoted", rect, bounds }, "t3/notifications/open-image"),
-      ),
+      readHtmlRenderSelection(selection({ text: "Quoted", bounds }, "t3/notifications/open-image")),
     ).toBeUndefined();
   });
 });

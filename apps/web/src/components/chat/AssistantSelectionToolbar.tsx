@@ -165,17 +165,14 @@ export function AssistantSelectionToolbar({
         right: frameRect.left + box.right,
         bottom: frameRect.top + box.bottom,
       });
-      const selectionRect = inHost(frameSelection.rect);
+      const selectionRect = inHost(frameSelection.bounds);
       const viewportRect = viewport.getBoundingClientRect();
       const selector = createAssistantTextSelector(
         frameSelection.text,
         0,
         frameSelection.text.length,
       );
-      if (
-        !selector ||
-        !isSelectionRectVisible(inHost(frameSelection.bounds), [frameRect, viewportRect])
-      ) {
+      if (!selector || !isSelectionRectVisible(selectionRect, [frameRect, viewportRect])) {
         clear();
         return true;
       }

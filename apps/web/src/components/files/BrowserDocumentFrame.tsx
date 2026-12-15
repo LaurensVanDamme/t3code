@@ -495,7 +495,6 @@ export function HtmlRenderDocument(props: {
           ? null
           : {
               text: selection.text,
-              rect: clampBoxToFrame(selection.rect, frame),
               bounds: clampBoxToFrame(selection.bounds, frame),
             };
       frame.dispatchEvent(new CustomEvent(HTML_RENDER_SELECTION_EVENT, { bubbles: true, detail }));

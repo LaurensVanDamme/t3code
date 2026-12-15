@@ -184,7 +184,6 @@ describe("HtmlRenderDocument", () => {
     };
     const reported = {
       text: "Quoted words",
-      rect: expect.objectContaining({ left: expect.any(Number), bottom: expect.any(Number) }),
       bounds: expect.objectContaining({ left: expect.any(Number), bottom: expect.any(Number) }),
     };
 
@@ -201,14 +200,13 @@ describe("HtmlRenderDocument", () => {
     });
     await vi.waitFor(() => expect(selections.at(-1)).toEqual(reported));
     expect(selections.slice(beforeDrag)).toHaveLength(1);
-    for (const box of [selections.at(-1)!.rect, selections.at(-1)!.bounds]) {
-      expect(box.left).toBeGreaterThanOrEqual(0);
-      expect(box.top).toBeGreaterThanOrEqual(0);
-      expect(box.right).toBeGreaterThan(box.left);
-      expect(box.bottom).toBeGreaterThan(box.top);
-      expect(box.right).toBeLessThanOrEqual(frame.clientWidth);
-      expect(box.bottom).toBeLessThanOrEqual(frame.clientHeight);
-    }
+    const box = selections.at(-1)!.bounds;
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeGreaterThan(box.left);
+    expect(box.bottom).toBeGreaterThan(box.top);
+    expect(box.right).toBeLessThanOrEqual(frame.clientWidth);
+    expect(box.bottom).toBeLessThanOrEqual(frame.clientHeight);
 
     // Scrolling unrelated content keeps the selection; scrolling its container clears it.
     await post("scroll-ticker");

@@ -2663,11 +2663,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ),
             withAppServerDeadline("config/read"),
           );
-        // Admin requirements (MDM, requirements.toml) are fixed for the app-server process.
-        let profileRequirements: boolean | undefined;
+        // Codex may reload requirements (requirements.toml, MDM, cloud requirements after an account
+        // change), so only a restrictive answer is cached: a stale one never grants more.
+        let profileRequirements = false;
         const readProfileRequirements = Effect.suspend(() =>
-          profileRequirements !== undefined
-            ? Effect.succeed(profileRequirements)
+          profileRequirements
+            ? Effect.succeed(true)
             : client.request("configRequirements/read", undefined).pipe(
                 Effect.map(
                   ({ requirements }) =>

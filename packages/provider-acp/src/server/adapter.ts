@@ -371,6 +371,25 @@ class AcpModelSelectionError extends Schema.TaggedError<AcpModelSelectionError>(
 }
 
 const isAcpModelSelectionError = Schema.is(AcpModelSelectionError);
+
+/**
+ * Raised instead of `AcpModelSelectionError` when the session lists no models
+ * at all, as an agent that could not load its model list reports. The refused
+ * model was never the problem.
+ */
+class AcpModelListUnavailableError extends Schema.TaggedError<AcpModelListUnavailableError>()(
+  "AcpModelListUnavailableError",
+  {
+    model: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `The agent listed no models, so it could not use "${this.model}". It usually could not reach its service. Check your connection, then retry.`;
+  }
+}
+
+const isAcpModelListUnavailableError = Schema.is(AcpModelListUnavailableError);
 const isProviderCompactionUnsupportedError = Schema.is(
   ProviderAdapter.ProviderCompactionUnsupportedError,
 );
@@ -381,7 +400,9 @@ const isProviderCompactionUnsupportedError = Schema.is(
  * server keeps its recovery for them.
  */
 const refusedWithSessionIntact = (cause: unknown) =>
-  isAcpModelSelectionError(cause) || isProviderCompactionUnsupportedError(cause);
+  isAcpModelSelectionError(cause) ||
+  isAcpModelListUnavailableError(cause) ||
+  isProviderCompactionUnsupportedError(cause);
 
 /** A prompt-steered turn spans several prompts, each reporting its own usage. */
 function addAcpUsage(
@@ -881,6 +902,12 @@ export interface AcpAdapterFlavor {
   readonly restartRuntimeAfterInterrupt?: boolean;
   /** Prompt failures after which the agent process keeps failing until replaced. */
   readonly restartRuntimeAfterPromptError?: (error: unknown) => boolean;
+  /**
+   * The agent opens sessions without a model list when it cannot load one, so
+   * a refused model on such a session reports the missing list. Read only for
+   * flavors with `applyModelSelection`.
+   */
+  readonly listsNoModelsWhenOffline?: boolean;
   readonly restartRuntimeOnEveryInterrupt?: boolean;
   readonly terminateRuntimeProcessGroupOnInterrupt?: boolean;
   readonly preserveRuntimeOnSettledInterrupt?: boolean;
@@ -10865,7 +10892,25 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 startResult,
                 modelSelection,
               })
-              .pipe(Effect.mapError(rejectedModel));
+              .pipe(
+                Effect.mapError(rejectedModel),
+                Effect.catchIf(isAcpModelSelectionError, (refused) =>
+                  Effect.gen(function* () {
+                    const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
+                    if (
+                      flavor.listsNoModelsWhenOffline !== true ||
+                      (modelOption !== undefined &&
+                        flattenSelectChoices(modelOption.options).length > 0)
+                    ) {
+                      return yield* refused;
+                    }
+                    return yield* new AcpModelListUnavailableError({
+                      model: refused.model,
+                      cause: refused.cause,
+                    });
+                  }),
+                ),
+              );
             if (applied !== undefined) yield* recordAppliedModel(applied);
           } else if (requestedModel.length > 0 && !(yield* applyCatalogModel())) {
             // The catalog can follow another picked option (a provider switch), so retry the
@@ -13698,6 +13743,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       providerSessionId: input.providerSessionId,
                       providerThreadId: threadInput.providerThread.id,
                       cause,
+                      ...(isAcpModelListUnavailableError(cause)
+                        ? { nativeSessionIntact: true }
+                        : {}),
                     }),
                 ),
               ),

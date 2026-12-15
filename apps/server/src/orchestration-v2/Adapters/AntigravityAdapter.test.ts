@@ -30,6 +30,7 @@ import {
   type FakeAcpRuntimeController,
   type FakeAcpRuntimeOptions,
 } from "@t3tools/provider-acp/testing";
+import { knownProviderFailureMessage } from "@t3tools/provider-core/server/failure";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -2843,10 +2844,12 @@ describe("AntigravityAdapter runtime restart", () => {
           configOmitted = omits === "load";
           return Effect.succeed(agyStartResult(id, { omitConfig: configOmitted }));
         },
-        onResumeSession: (id) => {
+        onResumeSession: (id, _activation, controller) => {
           activations.push("resume");
           configOmitted = omits === "first-resume" && ++resumeCalls === 1;
-          return Effect.succeed(agyStartResult(id, { omitConfig: configOmitted }));
+          return controller
+            .emitConfigOptions(configOmitted ? [] : agyConfigOptions())
+            .pipe(Effect.as(agyStartResult(id, { omitConfig: configOmitted })));
         },
         onSetConfigOption: () =>
           configOmitted ? unknownModelErr() : Effect.succeed({ configOptions: agyConfigOptions() }),
@@ -2869,12 +2872,23 @@ describe("AntigravityAdapter runtime restart", () => {
   it.effect("activates the session again on the send after its model was rejected", () =>
     Effect.gen(function* () {
       const { agy, activations } = yield* threadAfterExit("first-resume");
-      assert.instanceOf(
-        yield* agy.thread.turn("turn 2").pipe(Effect.flip),
-        ProviderAdapter.ProviderAdapterTurnStartError,
-      );
+      const refused = yield* agy.thread.turn("turn 2").pipe(Effect.flip);
+      assert.instanceOf(refused, ProviderAdapter.ProviderAdapterTurnStartError);
+      assert.isTrue(refused.refusedBeforePrompt);
+      assert.match(knownProviderFailureMessage(refused) ?? "", /^The agent listed no models/);
       assert.equal((yield* agy.thread.turn("turn 3")).terminal.status, "completed");
       assert.deepEqual(activations, ["resume", "resume"]);
+      assert.equal(agy.spawnCount(), 2);
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect("keeps the native session when a resume lists no models", () =>
+    Effect.gen(function* () {
+      const { agy } = yield* threadAfterExit("first-resume");
+      const refused = yield* agy.thread.resume().pipe(Effect.flip);
+      assert.instanceOf(refused, ProviderAdapter.ProviderAdapterResumeThreadError);
+      assert.isTrue(refused.nativeSessionIntact);
+      assert.equal((yield* agy.thread.turn("turn 2")).terminal.status, "completed");
     }).pipe(Effect.provide(layerSession)),
   );
 });

@@ -338,6 +338,8 @@ export function makeAntigravityAcpAdapterFlavor(
     preserveRuntimeOnSettledInterrupt: true,
     // Recycle agy on explicit Stop so an off-by-one/wedged prompt cannot poison later turns.
     restartRuntimeAfterInterrupt: true,
+    // agy that cannot reach Google opens sessions with an empty model list.
+    listsNoModelsWhenOffline: true,
     // `agy acp` reads a prompt sent mid-turn as a steer; cancel-and-restart killed its subagents.
     steersWithPrompt: antigravitySteersWithPrompt,
     promptSteerBoundary: createAntigravityPromptSteerBoundary,

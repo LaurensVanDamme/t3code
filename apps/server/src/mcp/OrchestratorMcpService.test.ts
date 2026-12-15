@@ -3852,10 +3852,38 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         readonly project: ScheduledTask["modelSelection"] | null;
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
+      task: ScheduledTask = existing,
     ) =>
       layerOrchestratorMcp({
         settings:
           defaults.environment === undefined ? {} : { defaultModelSelection: defaults.environment },
+        providers: [
+          {
+            ...providerSnapshot({
+              instanceId: existing.modelSelection.instanceId,
+              driver: ProviderDriverKind.make("codex"),
+            }),
+            models: ["gpt-5", "gpt-6"].map((slug) => ({
+              slug,
+              name: slug,
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Reasoning",
+                    type: "select" as const,
+                    options: [
+                      { id: "low", label: "Low", isDefault: true },
+                      { id: "xhigh", label: "Extra high" },
+                    ],
+                  },
+                ],
+              },
+            })),
+          },
+        ],
+        adapterInstanceIds: [existing.modelSelection.instanceId],
         wrapGit: (real) => GitVcsDriver.GitVcsDriver.of({ ...real, ...git }),
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
@@ -3877,13 +3905,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         wrapScheduledTasks: (real) =>
           ScheduledTaskService.ScheduledTaskService.of({
             ...real,
-            list: () => Effect.succeed({ tasks: [existing] }),
+            list: () => Effect.succeed({ tasks: [task] }),
             upsert: (input) =>
               Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
                 Effect.andThen(
                   inputs === undefined ? Effect.void : Ref.update(inputs, (all) => [...all, input]),
                 ),
-                Effect.as({ task: existing }),
+                Effect.as({ task }),
               ),
           }),
       });
@@ -3905,6 +3933,70 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepEqual(yield* Ref.get(saved), [
           { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
         ]);
+      }),
+    );
+
+    it.effect("saves the model and options an agent picks when it creates or updates a task", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+              inputs,
+            ),
+          ),
+        );
+        yield* mcp.scheduleTask(client, {
+          projectId,
+          prompt: "Check the build",
+          schedule,
+          target: { model: "gpt-6", options: [{ id: "reasoningEffort", value: "xhigh" }] },
+        });
+        yield* mcp.updateScheduledTask(client, {
+          scheduledTaskId: existing.id,
+          target: { model: "gpt-6", options: [{ id: "reasoningEffort", value: "xhigh" }] },
+        });
+        const picked = {
+          instanceId: existing.modelSelection.instanceId,
+          model: "gpt-6",
+          options: [{ id: "reasoningEffort", value: "xhigh" }],
+        };
+        assert.deepEqual(
+          (yield* Ref.get(inputs)).map((input) => input.modelSelection),
+          [picked, picked],
+        );
+      }),
+    );
+
+    it.effect("reports the model a listed task runs with", () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service(masterRepository, saved)),
+        );
+        const { tasks } = yield* mcp.listScheduledTasks(client, { projectId });
+        assert.deepInclude(tasks[0], {
+          providerInstanceId: existing.modelSelection.instanceId,
+          model: existing.modelSelection.model,
+        });
+
+        // A bound run follows its thread's model, so a stored target would never apply.
+        const bound = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(masterRepository, saved, undefined, undefined, {
+              ...existing,
+              threadId: ThreadId.make("thread:bound"),
+            }),
+          ),
+        );
+        const { tasks: boundTasks } = yield* bound.listScheduledTasks(client, { projectId });
+        assert.notProperty(boundTasks[0], "model");
+        const refused = yield* bound
+          .updateScheduledTask(client, { scheduledTaskId: existing.id, target: { model: "gpt-6" } })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "invalid_request");
       }),
     );
 

@@ -922,7 +922,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Post here, else new thread per run. Unset: true in own project; updates keep it.",
+        "Post here, else new thread per run. Unset: true in own project without `target`; updates keep it.",
     }),
   ),
   freshSession: Schema.optional(
@@ -933,6 +933,13 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   sendMode: Schema.optional(
     Schema.Literals(["queue", "auto"]).annotate({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
+    }),
+  ),
+  target: Schema.optional(
+    Schema.Struct({
+      providerInstanceId: Schema.optional(ProviderInstanceId),
+      model: Schema.optional(TrimmedNonEmptyString),
+      options: Schema.optional(OrchestratorMcpTargetOptionsFromRecord),
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
@@ -960,6 +967,9 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   boundThreadId: Schema.NullOr(ThreadId),
   freshSession: Schema.Boolean,
   sendMode: ScheduledTask.fields.sendMode,
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+  model: Schema.optional(Schema.String),
+  options: Schema.optional(Schema.Array(ProviderOptionSelection)),
   schedule: ScheduledTaskSchedule,
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
@@ -1006,6 +1016,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  target: OrchestratorMcpScheduleTaskInput.fields.target,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

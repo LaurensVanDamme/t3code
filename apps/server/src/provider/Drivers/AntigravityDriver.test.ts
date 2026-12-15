@@ -1210,34 +1210,14 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
-    "keeps the starting model's thinking level after the catalog walk switches back to it",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({
-          environment: [
-            { name: "T3_ACP_ANTIGRAVITY_THOUGHT_LEVEL", value: "1" },
-            { name: "T3_ACP_INITIAL_THOUGHT_LEVEL", value: "xhigh" },
-          ],
-        });
-        yield* h.refresh();
-        const levels = (yield* h.instance.snapshot.getSnapshot).models.map((model) => {
-          const option = model.capabilities?.optionDescriptors?.[0];
-          return [model.slug, option?.type === "select" ? option.currentValue : undefined];
-        });
-        expect(levels).toEqual([
-          ["gemini-test-low", "xhigh"],
-          ["gemini-test-high", "medium"],
-        ]);
-      }),
-  );
-
-  it.effect.skipIf(windowsHost)(
     "keeps catalog default thinking levels when a chat session selects another level",
     () =>
       Effect.gen(function* () {
         const h = yield* makeHarness({
           environment: [
             { name: "T3_ACP_ANTIGRAVITY_THOUGHT_LEVEL", value: "1" },
+            // agy resets the level to high on a model switch, so the walk must restore low.
+            { name: "T3_ACP_INITIAL_THOUGHT_LEVEL", value: "low" },
             { name: "T3_ACP_RESUME_THOUGHT_LEVEL", value: "xhigh" },
           ],
         });
@@ -1252,7 +1232,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         };
 
         const refreshed = yield* h.instance.snapshot.getSnapshot;
-        expect(levelOf(refreshed, "gemini-test-low")).toBe("high");
+        expect(levelOf(refreshed, "gemini-test-low")).toBe("low");
         expect(levelOf(refreshed, "gemini-test-high")).toBe("medium");
 
         const threadId = ThreadId.make("thread-antigravity-thought-level");
@@ -1341,7 +1321,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         );
 
         const afterLiveSession = yield* h.instance.snapshot.getSnapshot;
-        expect(levelOf(afterLiveSession, "gemini-test-low")).toBe("high");
+        expect(levelOf(afterLiveSession, "gemini-test-low")).toBe("low");
         expect(levelOf(afterLiveSession, "gemini-test-high")).toBe("medium");
         expect(
           afterLiveSession.models.find((model) => model.slug === "gemini-test-low")?.isDefault,
@@ -1354,7 +1334,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
                 request.params?.configId === "thought_level",
             )
             .map((request) => request.params?.value),
-        ).toEqual(["xhigh"]);
+        ).toEqual(["low", "xhigh"]);
 
         // Resuming a session whose saved level is xhigh must also keep the catalog default.
         yield* Effect.scoped(
@@ -1383,7 +1363,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             });
           }),
         );
-        expect(levelOf(yield* h.instance.snapshot.getSnapshot, "gemini-test-low")).toBe("high");
+        expect(levelOf(yield* h.instance.snapshot.getSnapshot, "gemini-test-low")).toBe("low");
         yield* h.assertClosed;
       }),
   );

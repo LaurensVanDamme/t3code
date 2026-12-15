@@ -624,6 +624,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const sessionEmail = yield* readAccountEmail;
     const accountChanged = isOtherAccount(before.draft, sessionEmail);
     if (accountChanged) yield* resetUsage;
+    const sessionModels = buildAntigravityModelsFromSession(
+      started.sessionSetupResult,
+      thinkingLevels,
+      { defaultModel: defaultModelSlug, authoritative, supportsAudioInput },
+    );
     const storeSession = SubscriptionRef.modify(metadata, (state) => {
       if (
         state.authRevision !== before.authRevision &&
@@ -654,11 +659,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...(email && !draft.usageLimits?.needsUsageAccess ? { email } : {}),
           },
           checkedAt: updatedAt,
-          models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
-            defaultModel: defaultModelSlug,
-            authoritative,
-            supportsAudioInput,
-          }),
+          // agy signs in and opens sessions offline without a model list. That is a failed
+          // fetch, not an empty catalog, so it must not empty every thread's picker.
+          models: sessionModels.length > 0 ? sessionModels : draft.models,
           supportedRuntimeModes,
           supportsTextGeneration,
           ...(isOtherAccount(draft, email) ? { usageLimits: undefined } : {}),
@@ -727,7 +730,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         authoritative,
         supportsAudioInput: state.supportsAudioInput,
       });
-      if (Equal.equals(state.draft.models, models)) return Option.none();
+      if (models.length === 0 || Equal.equals(state.draft.models, models)) return Option.none();
       return Option.some({ ...state, draft: { ...state.draft, models } });
     });
   });
@@ -865,13 +868,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,
-    // The new sign-in may be another account. Clear and republish its limits so a failed read
-    // cannot fall back to them; the session start then reads the new account's limits.
+    // The new sign-in may be another account. Clear and republish its limits and models so a
+    // failed read cannot fall back to them; the session start then reads the new account's.
     onSignedIn: resetUsage.pipe(
       Effect.andThen(
         SubscriptionRef.update(metadata, (state) => {
           const { usageLimits: _previousAccount, ...draft } = state.draft;
-          return { ...state, draft };
+          return { ...state, draft: { ...draft, models: [] } };
         }),
       ),
       Effect.andThen(

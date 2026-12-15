@@ -158,6 +158,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly readAccountEmail?: Effect.Effect<string | undefined>;
     readonly usageAccess?: Effect.Effect<boolean>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+    readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands" | "models">;
   } = {},
 ) {
   const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
@@ -179,6 +180,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
+      ...(options.rememberedMetadata ? { rememberedMetadata: options.rememberedMetadata } : {}),
       rememberRuntimeModes: (modes) => Ref.update(savedRuntimeModes, (saved) => [...saved, modes]),
       probe: Ref.update(probeCalls, (count) => count + 1).pipe(
         Effect.andThen(Ref.get(probe)),
@@ -464,7 +466,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
-  it.effect("replaces live model choices and accepts an empty catalog", () =>
+  it.effect("replaces live model choices but keeps them when an update lists none", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       yield* harness.initialize;
@@ -493,8 +495,8 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         workspaceSnapshots: before.workspaceSnapshots,
         slashCommands: expectedCommands,
       });
-      yield* harness.provider.onConfigOptionsUpdated([]);
-      expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
+      yield* harness.provider.onConfigOptionsUpdated([], { fromCatalogProbe: true });
+      expect((yield* harness.provider.snapshot.getSnapshot).models).toHaveLength(3);
       yield* harness.provider.onSessionStarted({
         ...started,
         initializeResult: { ...initializeResult, agentCapabilities: {} },
@@ -504,6 +506,35 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       const refreshed = yield* nextRefresh;
       expect(refreshed.models.some((model) => model.supportsAudioInput)).toBe(false);
     }),
+  );
+
+  it.effect(
+    "[#51692] keeps the saved catalog when the first session after a restart has none",
+    () =>
+      Effect.gen(function* () {
+        const previous = yield* makeHarness();
+        yield* previous.initialize;
+        yield* previous.provider.onSessionStarted(started, "/workspace");
+        const saved = yield* previous.provider.snapshot.getSnapshot;
+        const h = yield* makeHarness({
+          rememberedMetadata: { version: saved.version, slashCommands: [], models: saved.models },
+        });
+        yield* h.initialize;
+        const checked = mergeProviderSnapshot(saved, yield* h.provider.snapshot.getSnapshot);
+        yield* h.provider.onSessionStarted(
+          { ...started, sessionSetupResult: { sessionId: "session-1" } },
+          "/workspace",
+          { resumed: true },
+        );
+        const resumed = mergeProviderSnapshot(checked, yield* h.provider.snapshot.getSnapshot);
+        expect(resumed.auth.status).toBe("authenticated");
+        expect(resumed.models).toEqual(saved.models);
+
+        // A new sign-in may be another account, so its session's list is taken even when empty.
+        yield* h.provider.onSignedIn;
+        yield* h.provider.onSessionStarted({ ...started, sessionSetupResult: { sessionId: "s2" } });
+        expect((yield* h.provider.snapshot.getSnapshot).models).toEqual([]);
+      }),
   );
 
   it.effect(

@@ -170,6 +170,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       readonly loginRequired?: boolean;
       /** `data` of the agent's "Internal error" response to `session/new`. */
       readonly newSessionErrorData?: unknown;
+      /** Answer sessions without a model list, as agy does when it cannot reach Google. */
+      readonly omitModelOptions?: boolean;
       readonly initialMode?: string;
       readonly agentVersion?: string;
     } = {},
@@ -194,6 +196,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
           : [
               `export T3_ACP_NEW_SESSION_ERROR_DATA=${shellQuote(JSON.stringify(options.newSessionErrorData))}`,
             ]),
+        ...(options.omitModelOptions ? ["export T3_ACP_OMIT_MODEL_OPTIONS=1"] : []),
         ...(options.initialMode === undefined
           ? []
           : [`export T3_ACP_INITIAL_MODE=${shellQuote(options.initialMode)}`]),
@@ -1013,21 +1016,52 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     );
   }
 
-  it.effect.skipIf(windowsHost)("keeps the previous catalog when executable resolution fails", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness();
-      yield* h.refresh();
-      const before = yield* h.instance.snapshot.getSnapshot;
-      h.controls.failResolution = true;
-      const error = yield* h.refresh().pipe(Effect.flip);
-      expect(error.detail).toBe("Fixture resolution failed.");
-      const after = yield* h.instance.snapshot.getSnapshot;
-      expect(after.models).toEqual(before.models);
-      expect(after.auth).toEqual(before.auth);
-      expect(h.acquisitions).toHaveLength(2);
-      expect(h.releases).toEqual([h.first.version]);
-      yield* h.assertClosed;
-    }),
+  it.effect.skipIf(windowsHost)(
+    "keeps the previous catalog when the runtime cannot be resolved or lists no models",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        yield* h.refresh();
+        const before = yield* h.instance.snapshot.getSnapshot;
+        h.controls.failResolution = true;
+        const error = yield* h.refresh().pipe(Effect.flip);
+        expect(error.detail).toBe("Fixture resolution failed.");
+        const after = yield* h.instance.snapshot.getSnapshot;
+        expect(after.models).toEqual(before.models);
+        expect(after.auth).toEqual(before.auth);
+        expect(h.acquisitions).toHaveLength(2);
+        expect(h.releases).toEqual([h.first.version]);
+
+        // A thread session that agy opened offline must not empty every thread's picker.
+        h.controls.failResolution = false;
+        h.controls.selected = yield* h.makeExecutable("runtime offline", {
+          omitModelOptions: true,
+        });
+        const offlineRefresh = yield* h.refresh().pipe(Effect.flip);
+        expect(offlineRefresh.detail).toBe(
+          "Could not refresh Antigravity models. The previous model list is unchanged.",
+        );
+        yield* h.assertClosed;
+        const threadId = ThreadId.make("thread-antigravity-offline");
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: yield* h.fs.makeTempDirectoryScoped({ prefix: "t3-ag-offline-" }),
+        });
+        const modelSelection = { instanceId: h.instance.instanceId, model: "gemini-test-low" };
+        yield* Effect.gen(function* () {
+          const session = yield* h.instance.orchestrationAdapter.openSession({
+            threadId,
+            providerSessionId: ProviderSessionId.make("provider-session-antigravity-offline"),
+            modelSelection,
+            runtimePolicy,
+          });
+          yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
+        }).pipe(Effect.scoped, Effect.ignore);
+        const offline = yield* h.instance.snapshot.getSnapshot;
+        expect(offline.models).toEqual(before.models);
+        expect(offline.auth.status).toBe("authenticated");
+      }),
   );
 
   it.effect.skipIf(windowsHost)(

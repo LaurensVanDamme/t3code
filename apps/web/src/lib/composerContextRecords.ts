@@ -31,6 +31,7 @@ import type {
   TerminalContextRecord,
   ThreadContextRecord,
   ThreadId,
+  VoiceContextRecord,
 } from "@t3tools/contracts";
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
@@ -39,6 +40,7 @@ import { encodeComposerContextFragment } from "@t3tools/shared/composerContextCl
 import {
   collectComposerContextReferences,
   sanitizeComposerContextLabel,
+  toComposerContextId,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import {
@@ -449,6 +451,16 @@ export function environmentContextRecord(
   };
 }
 
+function voiceContextRecord(): VoiceContextRecord {
+  return {
+    version: 1,
+    kind: "voice",
+    contextId: toComposerContextId("voice"),
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- label in the record sent to the agent
+    label: "Voice conversation",
+  };
+}
+
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {
   return {
     version: 1,
@@ -647,6 +659,7 @@ export function buildMessageContext(input: {
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   replyTo?: ResponseContextRecord | null;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
+  voice?: boolean;
 }): OrchestrationMessageContext | undefined {
   const screenshotAttachmentIds = new Set(
     (input.attachments ?? []).flatMap(({ attachment }) =>
@@ -665,6 +678,7 @@ export function buildMessageContext(input: {
       }),
     ),
     ...(input.attachments ?? []).map(attachmentContextRecord),
+    ...(input.voice ? [voiceContextRecord()] : []),
   ];
   return records.length === 0 ? undefined : { version: 1, records };
 }

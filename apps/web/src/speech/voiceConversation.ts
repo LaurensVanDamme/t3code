@@ -25,6 +25,10 @@ export function useVoiceConversationOn(threadKey: string | null): boolean {
   );
 }
 
+export function isVoiceConversationOn(threadKey: string): boolean {
+  return activeThreadKey === threadKey;
+}
+
 /** Turns voice conversation on for `threadKey`, ending it in any other thread, or off. */
 export function toggleVoiceConversation(threadKey: string): void {
   setActive(activeThreadKey === threadKey ? null : threadKey);

@@ -22,6 +22,7 @@ import {
   threadContextsOutsideEnvironment,
   threadLinkContextReferences,
   toComposerContextId,
+  VOICE_CONVERSATION_NOTE,
 } from "./composerContextReferences.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
@@ -356,6 +357,28 @@ describe("provider projection", () => {
     expect(projected).toContain("pass this environmentId to t3_thread_handoff");
     expect(projected).toContain("link it if needed with t3_environment_link");
     expect(projected).not.toMatch(/https?:/);
+  });
+
+  it("appends a voice note without a reference, after referenced entries, never to a command", () => {
+    const voice: ComposerContextRecord = {
+      version: 1,
+      contextId: ctx("voice"),
+      kind: "voice",
+      label: "Voice conversation",
+    };
+    const voiceEntry = `<context kind="voice" id="voice">\n${VOICE_CONVERSATION_NOTE}\n</context>`;
+    expect(projectComposerContextForProvider({ text: "What changed?", records: [voice] })).toBe(
+      `What changed?\n\n<t3_context version="1">\n${voiceEntry}\n</t3_context>`,
+    );
+    const withSkill = projectComposerContextForProvider({
+      text: "Use [$pinchtab](t3-context://v1/skill/ctx_s)",
+      records: [skill, voice],
+    });
+    expect(withSkill).toContain('<context kind="skill" id="ctx_s">');
+    expect(withSkill.endsWith(`</context>\n${voiceEntry}\n</t3_context>`)).toBe(true);
+    expect(projectComposerContextForProvider({ text: "/compact", records: [voice] })).toBe(
+      "/compact",
+    );
   });
 
   it("keeps fenced context link examples literal while projecting prose references", () => {

@@ -7,6 +7,7 @@ import {
   type EnvironmentId,
   type KnownComposerContextRecord,
   type ScopedThreadRef,
+  startsWithProviderCommand,
   type ThreadContextRecord,
 } from "@t3tools/contracts";
 
@@ -374,6 +375,10 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
+/** Model-facing style note for a message sent during a voice conversation. */
+export const VOICE_CONVERSATION_NOTE =
+  "The user is talking with you in a voice conversation. Everything you write is read aloud as it streams, except fenced code blocks. Reply the way you would speak: short and conversational, usually two to four sentences, without markdown, lists, file paths, URLs or code outside fenced code blocks; go longer only when the user asks for an explanation. Before you use tools or start anything that takes a while, first write one short sentence saying what you are about to do, so the user is not left in silence. Ask a short question back when that moves the conversation forward.";
+
 function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
   switch (record.kind) {
     case "image":
@@ -460,6 +465,8 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
         `environmentId: ${record.environmentId}`,
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
+    case "voice":
+      return VOICE_CONVERSATION_NOTE;
   }
 }
 
@@ -482,7 +489,12 @@ export function projectComposerContextForProvider(input: {
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  // A voice record marks the whole message rather than a spot in its text, so it needs no
+  // reference. Providers parse commands from the prompt, so those stay as sent.
+  const standing = startsWithProviderCommand(input.text)
+    ? undefined
+    : input.records.find((record) => record.kind === "voice");
+  if (occurrences.length === 0 && !standing) return expandAssistantCitationsForProvider(input.text);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
@@ -514,6 +526,9 @@ export function projectComposerContextForProvider(input: {
       record,
     );
     entries.push(entry);
+  }
+  if (standing && !seen.has(standing.contextId)) {
+    entries.push(formatEnvelopeEntry(standing.kind, standing.contextId, standing));
   }
   if (entries.length === 0) return body;
   return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;

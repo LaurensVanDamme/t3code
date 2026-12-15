@@ -608,6 +608,12 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           <UnavailableUserMessageContextChip {...context} />
         ),
     },
+    {
+      // Marks the whole message and is never referenced in its text.
+      kind: "voice",
+      canRender: (record) => record.kind === "voice",
+      render: () => null,
+    },
   ],
   fallback: (_kind, _record, context) => <UnavailableUserMessageContextChip {...context} />,
 });

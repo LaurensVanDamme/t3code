@@ -571,6 +571,8 @@ export function useComposerContextImport(input: {
           void importAttachmentRecord(record, localId, sourceEnvironmentId);
           break;
         }
+        // It marks the message it was sent with, not a draft.
+        case "voice":
         default:
           break;
       }

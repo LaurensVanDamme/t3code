@@ -753,6 +753,11 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
 
 const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 
+/** Whether a prompt starts with a slash command or skill mention that providers parse as sent. */
+export function startsWithProviderCommand(text: string): boolean {
+  return LEADING_COMMAND.test(text);
+}
+
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
  * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
@@ -779,7 +784,7 @@ export function withMessageSenderNote(
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
+  if (note === undefined || startsWithProviderCommand(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
 }
 

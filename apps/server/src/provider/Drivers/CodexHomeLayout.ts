@@ -30,8 +30,17 @@ const KNOWN_SHARED_DIRECTORIES = [
   "thread-writer-locks",
 ] as const;
 
-// auth.lock guards the shadow home's private auth.json.
-const PRIVATE_ENTRY_NAMES = new Set(["auth.json", "auth.lock", "models_cache.json"]);
+// auth.lock guards the shadow home's private auth.json. The cloud caches are signed per ChatGPT
+// identity, and Codex replaces them and its global state by rename, which would break a link.
+const PRIVATE_ENTRY_NAMES = new Set([
+  "auth.json",
+  "auth.lock",
+  "models_cache.json",
+  "cloud-config-bundle-cache.json",
+  "cloud-requirements-cache.json",
+  ".codex-global-state.json",
+  ".codex-global-state.json.bak",
+]);
 // Codex writes originator-partitioned catalogs as models_cache.<originator>.json.
 const PARTITIONED_MODELS_CACHE_PATTERN = /^models_cache\.[^.]+\.json$/;
 

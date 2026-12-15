@@ -406,6 +406,44 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
     );
 
     it.effect.skipIf(!symlinksSupported)(
+      "keeps each account's own cloud caches when Codex rewrites them",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+          const privateEntries = ["cloud-config-bundle-cache.json", ".codex-global-state.json"];
+          for (const entryName of privateEntries) {
+            yield* writeTextFile(path.join(sharedHome, entryName), '{"owner":"shared"}\n');
+          }
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+          yield* materializeCodexShadowHome(layout);
+
+          // Codex saves these with write-temp-then-rename.
+          for (const entryName of privateEntries) {
+            const temporaryPath = path.join(shadowHome, `.${entryName}.tmp`);
+            yield* fileSystem.writeFileString(temporaryPath, '{"owner":"shadow"}\n');
+            yield* fileSystem.rename(temporaryPath, path.join(shadowHome, entryName));
+          }
+          yield* materializeCodexShadowHome(layout);
+
+          for (const entryName of privateEntries) {
+            expect(yield* fileSystem.readFileString(path.join(shadowHome, entryName))).toBe(
+              '{"owner":"shadow"}\n',
+            );
+            expect(yield* fileSystem.readFileString(path.join(sharedHome, entryName))).toBe(
+              '{"owner":"shared"}\n',
+            );
+          }
+          expect(yield* listConflictRuns(shadowHome)).toEqual([]);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
       "leaves a real shadow SQLite database or WAL in place and fails setup",
       () =>
         Effect.gen(function* () {

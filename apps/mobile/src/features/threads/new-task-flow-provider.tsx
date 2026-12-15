@@ -20,6 +20,7 @@ import type {
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  isManagedSettingPath,
   MessageId,
   repositoryGroupingKeyOf,
   ThreadId,
@@ -470,9 +471,13 @@ export function NewTaskFlowProvider(
       })
     : null;
   const managedPolicy = selectedEnvironmentServerConfig?.managedPolicy;
-  // A mode configured on the project wins over its history, which yields to the policy ceiling.
+  // A mode configured on the project or locked by policy wins over its history, which yields to
+  // the policy ceiling.
   const defaultRuntimeMode = resolveNewThreadRuntimeMode(
-    projectSettings.sources.defaultRuntimeMode === "project" ? undefined : lastUsed?.runtimeMode,
+    projectSettings.sources.defaultRuntimeMode === "project" ||
+      isManagedSettingPath(managedPolicy, "defaultRuntimeMode")
+      ? undefined
+      : lastUsed?.runtimeMode,
     projectSettings.settings.defaultRuntimeMode,
     managedPolicy,
   );
@@ -502,11 +507,13 @@ export function NewTaskFlowProvider(
       : configuredDefaultModelSelection;
   const environmentDefaultModelSelection =
     projectDefaultModelSelection === null ? configuredDefaultModelSelection : null;
-  const lastUsedModelSelection = resolveDefaultableModelSelection(
-    selectedEnvironmentServerConfig,
-    lastUsed?.modelSelection ?? null,
-    selectedProject?.id ?? null,
-  );
+  const lastUsedModelSelection = isManagedSettingPath(managedPolicy, "defaultModelSelection")
+    ? null
+    : resolveDefaultableModelSelection(
+        selectedEnvironmentServerConfig,
+        lastUsed?.modelSelection ?? null,
+        selectedProject?.id ?? null,
+      );
   const stickyModelSelection = resolveDefaultableModelSelection(
     selectedEnvironmentServerConfig,
     storedStickyModelSelection,

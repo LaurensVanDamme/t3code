@@ -2,6 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ProjectLastUsedSettings } from "@t3tools/client-runtime/state/project-last-used-settings";
 import {
+  isManagedSettingPath,
   managedRuntimeModeDenial,
   type ManagedPolicySummary,
   type EnvironmentId,
@@ -54,8 +55,8 @@ export function resolveNewDraftStartFromOrigin(input: {
 }
 
 /**
- * A runtime mode configured on the project wins over the project's last-used one,
- * which yields to the server's policy-clamped default when the policy denies it.
+ * A runtime mode configured on the project or locked by policy wins over the project's
+ * last-used one, which yields to the server's policy-clamped default when the policy denies it.
  */
 export function resolveDefaultRuntimeMode(
   projectSettings: ResolvedProjectSettings,
@@ -63,7 +64,10 @@ export function resolveDefaultRuntimeMode(
   managedPolicy: ManagedPolicySummary | undefined,
 ): RuntimeMode {
   const inherited =
-    projectSettings.sources.defaultRuntimeMode === "environment" ? lastUsedRuntimeMode : null;
+    projectSettings.sources.defaultRuntimeMode === "environment" &&
+    !isManagedSettingPath(managedPolicy, "defaultRuntimeMode")
+      ? lastUsedRuntimeMode
+      : null;
   return inherited !== null && managedRuntimeModeDenial(managedPolicy, inherited) === undefined
     ? inherited
     : projectSettings.settings.defaultRuntimeMode;
@@ -71,8 +75,8 @@ export function resolveDefaultRuntimeMode(
 
 /**
  * What a new thread in a project starts with when the draft has no pick of its
- * own: a setting configured on the project itself wins, then the project's
- * last user-used settings, then environment defaults. Only defaults give way
+ * own: a setting configured on the project itself or locked by policy wins, then
+ * the project's last user-used settings, then environment defaults. Only defaults give way
  * to the usage-limit fallback; a model the user last ran here is their pick.
  */
 export function resolveNewThreadDefaults(input: {
@@ -96,7 +100,11 @@ export function resolveNewThreadDefaults(input: {
   );
   const projectSelection =
     sources.defaultModelSelection === "environment" ? null : settings.defaultModelSelection;
-  if (!projectSelection && input.lastUsed) {
+  if (
+    !projectSelection &&
+    input.lastUsed &&
+    !isManagedSettingPath(input.managedPolicy, "defaultModelSelection")
+  ) {
     return { modelSelection: input.lastUsed.modelSelection, runtimeMode };
   }
   const defaultSelection = settings.defaultModelSelection ?? null;

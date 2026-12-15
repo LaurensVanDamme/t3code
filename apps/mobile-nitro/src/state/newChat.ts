@@ -11,6 +11,7 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  isManagedSettingPath,
   MessageId,
   type ModelSelection,
   type OrchestrationMessageContext,
@@ -172,8 +173,8 @@ export function projectLastUsedSettingsAtom(environmentId: EnvironmentId, projec
 
 /**
  * The model a new thread starts on when the composer has no pick, as apps/mobile resolves it: a
- * model set on the project, the project's last-used thread, the environment's default, then the
- * provider default. Only defaults yield to the usage fallback. t3.json is unread.
+ * model set on the project or locked by policy, the project's last-used thread, the environment's
+ * default, then the provider default. Only defaults yield to the usage fallback. t3.json is unread.
  */
 export function defaultNewThreadModel(
   config: ServerConfig | null,
@@ -189,7 +190,11 @@ export function defaultNewThreadModel(
   const usable = (selection: ModelSelection | null | undefined) =>
     selection != null && findModelOption(config, options, selection) !== null ? selection : null;
   const configured = usable(settings.defaultModelSelection);
-  const projectDefault = sources.defaultModelSelection === "environment" ? null : configured;
+  const projectDefault =
+    sources.defaultModelSelection === "environment" &&
+    !isManagedSettingPath(config?.managedPolicy, "defaultModelSelection")
+      ? null
+      : configured;
   const defaultSelection =
     configured ??
     options.find((option) => option.isDefault)?.selection ??
@@ -206,7 +211,7 @@ export function defaultNewThreadModel(
   }).selection;
 }
 
-/** A mode set on the project wins over the project's last-used one, which yields to the policy. */
+/** A mode set on the project or locked by policy wins over the project's last-used one. */
 export function defaultNewThreadRuntimeMode(
   config: ServerConfig | null,
   project: EnvironmentProject | null,
@@ -218,7 +223,10 @@ export function defaultNewThreadRuntimeMode(
     project,
   );
   const inherited =
-    sources.defaultRuntimeMode === "environment" ? lastUsed?.runtimeMode : undefined;
+    sources.defaultRuntimeMode === "environment" &&
+    !isManagedSettingPath(config?.managedPolicy, "defaultRuntimeMode")
+      ? lastUsed?.runtimeMode
+      : undefined;
   return inherited !== undefined &&
     managedRuntimeModeDenial(config?.managedPolicy, inherited) === undefined
     ? inherited

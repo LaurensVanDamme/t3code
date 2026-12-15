@@ -23439,7 +23439,7 @@
   ],
   "5f3039a039b10d25": ["Fullständig börjar gälla direkt på ", ["names"], "."],
   "263df29d5a972fd7": "Theos offentliga export",
-  "c0cc570eb8f9defe": [
+  "61eca77d823a5ebb": [
     {
       "t": "a",
       "i": 1,
@@ -23449,12 +23449,6 @@
     {
       "t": "a",
       "i": 2,
-      "c": "Theos offentliga export"
-    },
-    " · ",
-    {
-      "t": "a",
-      "i": 3,
       "c": "Integritetspolicy"
     }
   ]

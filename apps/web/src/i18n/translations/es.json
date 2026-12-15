@@ -23602,7 +23602,7 @@
   ],
   "5f3039a039b10d25": ["Completa se aplica de inmediato en ", ["names"], "."],
   "263df29d5a972fd7": "Datos que Theo hizo públicos",
-  "c0cc570eb8f9defe": [
+  "61eca77d823a5ebb": [
     {
       "t": "a",
       "i": 1,
@@ -23612,12 +23612,6 @@
     {
       "t": "a",
       "i": 2,
-      "c": "Datos que Theo hizo públicos"
-    },
-    " · ",
-    {
-      "t": "a",
-      "i": 3,
       "c": "Política de privacidad"
     }
   ]

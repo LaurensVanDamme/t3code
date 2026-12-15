@@ -289,11 +289,6 @@ export function TelemetryLevelSection() {
           label={gt`What each level sends`}
           onPress={() => void tryOpenExternalUrl(TELEMETRY_GUIDE_URL)}
         />
-        <ListActionRow
-          icon="arrow.up.right"
-          label={gt`Theo’s public export`}
-          onPress={() => void tryOpenExternalUrl(TELEMETRY_EXPORT_URL)}
-        />
       </SettingsSection>
     </View>
   );

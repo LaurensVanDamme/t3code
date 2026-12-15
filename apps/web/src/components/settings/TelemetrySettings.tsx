@@ -312,15 +312,6 @@ export function TelemetrySettings() {
             {" · "}
             <a
               className="underline underline-offset-2 hover:text-foreground"
-              href={TELEMETRY_EXPORT_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              Theo’s public export
-            </a>
-            {" · "}
-            <a
-              className="underline underline-offset-2 hover:text-foreground"
               href={PRIVACY_POLICY_URL}
               target="_blank"
               rel="noreferrer noopener"

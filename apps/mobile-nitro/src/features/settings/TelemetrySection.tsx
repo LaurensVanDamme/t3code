@@ -209,11 +209,6 @@ export function TelemetrySection() {
             />
           ) : null,
         ])}
-        <ActionRow
-          icon="arrow.up.right"
-          title={m(msg("Theo’s public export"))}
-          onPress={() => openUrl(TELEMETRY_EXPORT_URL)}
-        />
       </GroupedSection>
     </>
   );

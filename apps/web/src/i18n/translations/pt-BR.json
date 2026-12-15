@@ -23611,7 +23611,7 @@
   ],
   "5f3039a039b10d25": ["A telemetria completa entra em vigor imediatamente em ", ["names"], "."],
   "263df29d5a972fd7": "Exportação pública do Theo",
-  "c0cc570eb8f9defe": [
+  "61eca77d823a5ebb": [
     {
       "t": "a",
       "i": 1,
@@ -23621,12 +23621,6 @@
     {
       "t": "a",
       "i": 2,
-      "c": "Exportação pública do Theo"
-    },
-    " · ",
-    {
-      "t": "a",
-      "i": 3,
       "c": "Política de privacidade"
     }
   ]

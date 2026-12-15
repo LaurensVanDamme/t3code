@@ -23673,7 +23673,7 @@
   ],
   "5f3039a039b10d25": ["„Vollständig“ gilt sofort für ", ["names"], "."],
   "263df29d5a972fd7": "Theos öffentlicher Datenexport",
-  "c0cc570eb8f9defe": [
+  "61eca77d823a5ebb": [
     {
       "t": "a",
       "i": 1,
@@ -23683,12 +23683,6 @@
     {
       "t": "a",
       "i": 2,
-      "c": "Theos öffentlicher Datenexport"
-    },
-    " · ",
-    {
-      "t": "a",
-      "i": 3,
       "c": "Datenschutzerklärung"
     }
   ]

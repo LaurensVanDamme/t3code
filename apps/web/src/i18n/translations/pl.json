@@ -25291,7 +25291,7 @@
   ],
   "5f3039a039b10d25": ["Pełna telemetria zacznie działać od razu na ", ["names"], "."],
   "263df29d5a972fd7": "Dane udostępnione publicznie przez Theo",
-  "c0cc570eb8f9defe": [
+  "61eca77d823a5ebb": [
     {
       "t": "a",
       "i": 1,
@@ -25301,12 +25301,6 @@
     {
       "t": "a",
       "i": 2,
-      "c": "Dane udostępnione publicznie przez Theo"
-    },
-    " · ",
-    {
-      "t": "a",
-      "i": 3,
       "c": "Polityka prywatności"
     }
   ]

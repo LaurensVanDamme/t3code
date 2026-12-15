@@ -26,7 +26,7 @@ Do the same again to end it. It runs in one thread at a time; starting it in ano
 - When you pause, what you said is sent. After a send you have a few more seconds to add a follow-up without waiting for the cue.
 - Anything you send while the agent is working steers the running turn instead of queueing behind it, so it hears you right away.
 
-While it listens, the composer is recording, just as with dictation. Press `Esc` to stop listening.
+While it listens, the composer is recording, just as with dictation. Press `Esc` to stop listening, or just start typing: the microphone stops and what you type is sent when you press `Enter`.
 
 It only listens when the composer is empty and no approval or question from the agent is waiting. Answer those as usual; it listens again after the next reply. It also waits until dictation can record right away: if the microphone button still has setup to finish, such as a model download, press it once first.
 

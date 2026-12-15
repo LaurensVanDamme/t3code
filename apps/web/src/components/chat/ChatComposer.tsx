@@ -2105,7 +2105,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onRestoreEditingQueuedAttachment?.(attachment);
     }
   };
-  const onPromptChangeStable = useStableCallback(onPromptChange);
 
   const pendingPromptCursorRef = useRef<{
     targetKey: string;
@@ -2428,6 +2427,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       pendingUserInputs.length === 0 &&
       speechInput.canRecordNow &&
       !speechInput.blocksSubmission,
+  });
+  const onPromptChangeStable = useStableCallback((...args: Parameters<typeof onPromptChange>) => {
+    const textChanged = args[5];
+    // Typing takes over from a voice conversation's microphone, so Enter sends what was typed.
+    if (textChanged) voiceConversation.typed();
+    onPromptChange(...args);
   });
   const showVoiceConversation =
     voiceConversationEnabled &&

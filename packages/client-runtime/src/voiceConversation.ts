@@ -380,6 +380,16 @@ export function createVoiceConversation(deps: {
       pump();
       maybeListen();
     },
+    /** The user typed in the composer: an open capture stops, so the draft and its send stay theirs. */
+    typed() {
+      if (!captureOpen()) return;
+      const listening = snapshot.phase === "listening";
+      clearTimer();
+      deps.capture.cancel();
+      if (listening) deps.cue("stop");
+      publish("waiting");
+      pump();
+    },
     /**
      * The user sent a message: stop speaking. The replies so far are never read again, even one
      * that goes on streaming, since its rest answers what came before the message. The

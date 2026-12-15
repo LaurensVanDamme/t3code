@@ -189,10 +189,28 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
     expect(capture.cancel).toHaveBeenCalledTimes(3);
     expect(phase()).toBe("waiting");
 
+    // Typing takes over, even once speech was heard: the capture stops and nothing is sent.
+    turn();
+    levels(0.5, 4);
+    conversation.typed();
+    levels(0.01, silenceMs / 50);
+    expect(capture.cancel).toHaveBeenCalledTimes(4);
+    expect(capture.finish).toHaveBeenCalledTimes(3);
+    expect(phase()).toBe("waiting");
+
+    // Typing while it listens closes the window for good, with the cue that it stopped.
+    turn();
+    conversation.typed();
+    expect(capture.cancel).toHaveBeenCalledTimes(5);
+    expect(cue).toHaveBeenLastCalledWith("stop");
+    vi.advanceTimersByTime(listenMs);
+    expect(capture.cancel).toHaveBeenCalledTimes(5);
+    expect(phase()).toBe("waiting");
+
     turn();
     expect(phase()).toBe("listening");
     conversation.dispose();
-    expect(capture.cancel).toHaveBeenCalledTimes(4);
+    expect(capture.cancel).toHaveBeenCalledTimes(6);
   } finally {
     vi.useRealTimers();
   }

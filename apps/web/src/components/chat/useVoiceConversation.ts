@@ -287,5 +287,6 @@ export function useVoiceConversation(input: {
     on,
     toggle: () => toggleVoiceConversation(threadKey),
     messageSent: () => conversation.messageSent(),
+    typed: () => conversation.typed(),
   };
 }

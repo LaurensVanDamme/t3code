@@ -364,8 +364,16 @@ const replaceConflict = Effect.fn("CodexHomeLayout.replaceConflict")(function* (
       Effect.gen(function* () {
         const annotations = { entryName: input.entryName, path: entryPath, cause };
         if (backupPath !== undefined) {
+          const movedTo = backupPath;
           // Codex may have written the entry since the move; a rename back would replace its copy.
-          const current = yield* readLinkState({ ...input, linkPath: entryPath });
+          const current = yield* readLinkState({ ...input, linkPath: entryPath }).pipe(
+            Effect.tapError((readFailure) =>
+              Effect.logError(
+                `Could not check Codex shadow home entry '${input.entryName}' after a failed replacement; the moved copy stays in '${movedTo}'.`,
+                { ...annotations, backupPath: movedTo, readFailure },
+              ),
+            ),
+          );
           if (current._tag !== "Missing") {
             return yield* Effect.logWarning(
               `Codex wrote shadow home entry '${input.entryName}' while setup moved it; the earlier copy stays in '${backupPath}'.`,

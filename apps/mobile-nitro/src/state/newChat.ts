@@ -1,3 +1,8 @@
+import { parseScopedProjectKey, scopedProjectKey } from "@t3tools/client-runtime/environment";
+import {
+  resolveProjectLastUsedSettings,
+  type ProjectLastUsedSettings,
+} from "@t3tools/client-runtime/state/project-last-used-settings";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -14,6 +19,7 @@ import {
   type ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
@@ -30,7 +36,7 @@ import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
 import { takeReviewComments } from "./reviewComments.ts";
 import { enqueueNewChat } from "./threadOutbox.ts";
-import { composerSettingsAtom, environmentProjects } from "./threads.ts";
+import { composerSettingsAtom, environmentProjects, environmentThreadShells } from "./threads.ts";
 
 /**
  * The new-thread draft, like apps/mobile's new-task flow: where it runs and on which branch. The
@@ -138,29 +144,60 @@ export function projectSettingsOf(config: ServerConfig | null, project: Environm
   ).settings;
 }
 
+const projectLastUsedAtom = Atom.family((key: string) => {
+  const ref = parseScopedProjectKey(key);
+  return Atom.make((get) =>
+    ref === null
+      ? null
+      : resolveProjectLastUsedSettings(
+          get(environmentThreadShells.threadShellsForProjectRefsAtom([ref])),
+          ref,
+        ),
+  ).pipe(
+    Atom.withEquality(
+      (left: ProjectLastUsedSettings | null, right: ProjectLastUsedSettings | null) =>
+        left === right ||
+        (left !== null &&
+          right !== null &&
+          left.runtimeMode === right.runtimeMode &&
+          modelSelectionsEqual(left.modelSelection, right.modelSelection)),
+    ),
+  );
+});
+
+/** The model and permissions of the project thread the user last wrote in, as apps/mobile reads them. */
+export function projectLastUsedSettingsAtom(environmentId: EnvironmentId, projectId: ProjectId) {
+  return projectLastUsedAtom(scopedProjectKey({ environmentId, projectId }));
+}
+
 /**
- * The model a new thread starts on when the composer has no pick, as apps/mobile resolves it:
- * the project's default, else the provider default, swapped for the fallback while its limit is
- * spent. The t3.json project file's overrides are not read.
+ * The model a new thread starts on when the composer has no pick, as apps/mobile resolves it: a
+ * model set on the project, the project's last-used thread, the environment's default, then the
+ * provider default. Only defaults yield to the usage fallback. t3.json is unread.
  */
 export function defaultNewThreadModel(
   config: ServerConfig | null,
   project: EnvironmentProject | null,
+  lastUsed: ProjectLastUsedSettings | null,
 ): ModelSelection | null {
-  const settings = projectSettingsOf(config, project);
+  const { settings, sources } = resolveProjectSettings(
+    config?.settings ?? DEFAULT_SERVER_SETTINGS,
+    project?.id ?? null,
+    project,
+  );
   const options = buildModelOptions(config, null, project?.id ?? null);
-  const projectDefault = settings.defaultModelSelection ?? null;
-  const usableDefault =
-    projectDefault !== null && findModelOption(config, options, projectDefault) !== null
-      ? projectDefault
-      : null;
+  const usable = (selection: ModelSelection | null | undefined) =>
+    selection != null && findModelOption(config, options, selection) !== null ? selection : null;
+  const configured = usable(settings.defaultModelSelection);
+  const projectDefault = sources.defaultModelSelection === "environment" ? null : configured;
   const defaultSelection =
-    usableDefault ??
+    configured ??
     options.find((option) => option.isDefault)?.selection ??
     options[0]?.selection ??
     null;
   return resolveNewThreadModelSelection({
     defaultSelection,
+    explicitSelection: projectDefault === null ? usable(lastUsed?.modelSelection) : null,
     fallbackSelection: config?.settings.fallbackModelSelection ?? null,
     providers: config?.providers ?? [],
     now: Date.now(),
@@ -169,11 +206,23 @@ export function defaultNewThreadModel(
   }).selection;
 }
 
+/** A mode set on the project wins over the project's last-used one, which yields to the policy. */
 export function defaultNewThreadRuntimeMode(
   config: ServerConfig | null,
   project: EnvironmentProject | null,
+  lastUsed: ProjectLastUsedSettings | null,
 ): RuntimeMode {
-  return projectSettingsOf(config, project).defaultRuntimeMode;
+  const { settings, sources } = resolveProjectSettings(
+    config?.settings ?? DEFAULT_SERVER_SETTINGS,
+    project?.id ?? null,
+    project,
+  );
+  const inherited =
+    sources.defaultRuntimeMode === "environment" ? lastUsed?.runtimeMode : undefined;
+  return inherited !== undefined &&
+    managedRuntimeModeDenial(config?.managedPolicy, inherited) === undefined
+    ? inherited
+    : settings.defaultRuntimeMode;
 }
 
 export function defaultWorkspaceMode(
@@ -215,7 +264,9 @@ export async function startNewChat(input: {
   const settings = appAtomRegistry.get(
     composerSettingsAtom({ environmentId, threadId: draft.threadId }),
   );
-  const modelSelection = settings.modelSelection ?? defaultNewThreadModel(config, project);
+  const lastUsed = appAtomRegistry.get(projectLastUsedSettingsAtom(environmentId, project.id));
+  const modelSelection =
+    settings.modelSelection ?? defaultNewThreadModel(config, project, lastUsed);
   if (modelSelection === null) {
     return { failure: mNow(msg("No model is available on this environment.")) };
   }
@@ -223,7 +274,7 @@ export async function startNewChat(input: {
     settings.runtimeMode !== undefined &&
     managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
       ? settings.runtimeMode
-      : defaultNewThreadRuntimeMode(config, project);
+      : defaultNewThreadRuntimeMode(config, project, lastUsed);
   const canWorktree = input.isGitRepo !== false || input.tracksGitRepositories;
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))

@@ -30,6 +30,7 @@ vi.mock("./threads.ts", () => ({
     projectAtom: () =>
       Atom.make({ id: "project", title: "Project", workspaceRoot: "/repo", scripts: [] }),
   },
+  environmentThreadShells: { threadShellsForProjectRefsAtom: () => Atom.make([]) },
 }));
 
 import {

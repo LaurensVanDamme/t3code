@@ -54,6 +54,7 @@ import {
   defaultNewThreadModel,
   defaultNewThreadRuntimeMode,
   newChatDraftAtom,
+  projectLastUsedSettingsAtom,
 } from "../../state/newChat.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
@@ -130,14 +131,17 @@ export function useThreadPicks(ref: ThreadRef | null) {
       ? environmentProjects.projectAtom({ environmentId: ref.environmentId, projectId })
       : NO_PROJECT,
   );
+  const lastUsed = useAtomValue(
+    ref && projectId ? projectLastUsedSettingsAtom(ref.environmentId, projectId) : NO_LAST_USED,
+  );
   const selection: ModelSelection | null =
     settings.modelSelection ??
     (shell
       ? resolveUnstartedThreadModelSelection(shell, config?.providers ?? [], () =>
-          defaultNewThreadModel(config, project),
+          defaultNewThreadModel(config, project, lastUsed),
         )
       : null) ??
-    (draftProjectId ? defaultNewThreadModel(config, project) : null);
+    (draftProjectId ? defaultNewThreadModel(config, project, lastUsed) : null);
   const options = buildModelOptions(config, selection, projectId);
   const current = findModelOption(config, options, selection);
   return {
@@ -149,11 +153,12 @@ export function useThreadPicks(ref: ThreadRef | null) {
     runtimeMode:
       settings.runtimeMode ??
       shell?.runtimeMode ??
-      (draftProjectId ? defaultNewThreadRuntimeMode(config, project) : "full-access"),
+      (draftProjectId ? defaultNewThreadRuntimeMode(config, project, lastUsed) : "full-access"),
   };
 }
 const NO_SHELL = Atom.make(null);
 const NO_PROJECT = Atom.make(null);
+const NO_LAST_USED = Atom.make(null);
 const NO_SETTINGS = Atom.make<ComposerSettings>({});
 
 /** What the composer chip shows: the model's short name and its reasoning effort. */

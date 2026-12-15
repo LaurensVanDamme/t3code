@@ -75,6 +75,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 ## Quote an assistant response
 
 - **Web and desktop**: Select text in an assistant message, an expanded proposed plan, or an HTML render shown in the thread (not its full-screen view) and click **Cite** in the toolbar next to the selection. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
+  - In an HTML render, **Cite** needs a click: `Tab` and the `chat.citeSelection` keybinding don't reach it from inside the render, and tabbing out of the render hides it. On touch screens, **Cite** may not appear for text selected in a render.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).

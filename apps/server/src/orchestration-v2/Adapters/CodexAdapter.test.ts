@@ -294,6 +294,7 @@ describe("CodexAdapter runtime policy", () => {
   // regression: #13987 each sandboxed turn turned off the network access set in config.toml
   it.effect.each([
     {
+      name: "the workspace-write table",
       runtimeMode: "auto" as const,
       config: {
         sandbox_workspace_write: {
@@ -313,6 +314,7 @@ describe("CodexAdapter runtime policy", () => {
       },
     },
     {
+      name: "the workspace-write table and the thread's folders",
       runtimeMode: "auto-accept-edits" as const,
       config: { sandbox_workspace_write: { writable_roots: ["/cache"], network_access: true } },
       extraRoots: ["/work/api"],
@@ -322,8 +324,18 @@ describe("CodexAdapter runtime policy", () => {
         networkAccess: true,
       },
     },
+    {
+      name: "no legacy table under a selected permissions profile",
+      runtimeMode: "auto" as const,
+      config: {
+        default_permissions: ":workspace",
+        sandbox_workspace_write: { writable_roots: ["/cache"], network_access: true },
+      },
+      extraRoots: [],
+      sandboxPolicy: { type: "workspaceWrite" },
+    },
   ])(
-    "keeps the Codex config's workspace-write sandbox on $runtimeMode turns",
+    "starts $runtimeMode turns with $name from the Codex config",
     ({ runtimeMode, config, extraRoots, sandboxPolicy }) =>
       Effect.gen(function* () {
         const { thread, controller } = yield* openCodexHarness({

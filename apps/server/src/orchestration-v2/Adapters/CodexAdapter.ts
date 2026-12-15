@@ -8903,7 +8903,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 withAppServerDeadline("config/read"),
               );
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
-            const workspaceWrite = config?.sandbox_workspace_write ?? undefined;
+            // Codex ignores the legacy table once `default_permissions` names a profile, so
+            // importing it then would grant more than the user's profile does.
+            const workspaceWrite =
+              config?.["default_permissions"] == null
+                ? (config?.sandbox_workspace_write ?? undefined)
+                : undefined;
             const mcpServerNames =
               config === undefined ? undefined : codexMcpServerNames(config.mcp_servers);
             const pinned = loadedConfig.get(threadId);

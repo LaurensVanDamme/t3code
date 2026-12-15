@@ -342,6 +342,14 @@ describe("CodexAdapter runtime policy", () => {
       extraRoots: [],
       sandboxPolicy: { type: "workspaceWrite" },
     },
+    {
+      name: "no legacy table when the requirements read fails",
+      runtimeMode: "auto" as const,
+      config: { sandbox_workspace_write: { writable_roots: ["/cache"], network_access: true } },
+      requirements: "error" as const,
+      extraRoots: [],
+      sandboxPolicy: { type: "workspaceWrite" },
+    },
   ])(
     "starts $runtimeMode turns with $name from the Codex config",
     ({ runtimeMode, config, requirements, extraRoots, sandboxPolicy }) =>
@@ -364,7 +372,9 @@ describe("CodexAdapter runtime policy", () => {
               method === "config/read"
                 ? Effect.succeed({ config, origins: {} })
                 : method === "configRequirements/read"
-                  ? Effect.succeed({ requirements: requirements ?? null })
+                  ? requirements === "error"
+                    ? Effect.fail(codexRpcError(method, -32601, "Method not found"))
+                    : Effect.succeed({ requirements: requirements ?? null })
                   : fallback(),
           },
         });

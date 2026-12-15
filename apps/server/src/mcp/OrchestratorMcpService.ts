@@ -2094,10 +2094,14 @@ const make = Effect.gen(function* () {
     project: Effect.Success<ReturnType<typeof requireProject>>,
     inherited: ModelSelection | null,
     target: OrchestratorMcpScheduleTaskInput["target"],
-    runtimeMode: RuntimeMode,
+    /** `caller` bounds the options it may pick; `task` is the mode the task would keep. */
+    modes: { readonly caller: RuntimeMode; readonly task: RuntimeMode },
   ) {
     if (target === undefined) {
-      return inherited ?? (yield* projectDefaultModelSelection(project));
+      return {
+        modelSelection: inherited ?? (yield* projectDefaultModelSelection(project)),
+        runtimeMode: modes.task,
+      };
     }
     // Without a default, a target naming both provider and model is a complete selection.
     const modelSelection =
@@ -2110,12 +2114,28 @@ const make = Effect.gen(function* () {
         ),
       ));
     const resolved = yield* resolveTargetRechecking({
-      parent: { thread: { modelSelection, projectId: project.id, runtimeMode } },
+      parent: { thread: { modelSelection, projectId: project.id, runtimeMode: modes.caller } },
       target,
       providers: yield* loadProviders,
       cwd: project.workspaceRoot,
     });
-    return resolved.modelSelection;
+    // Launch refuses a provider the project disables, so every run would fail.
+    const instanceId = resolved.modelSelection.instanceId;
+    if (
+      !(yield* threadManagement.isProviderInstanceEnabledForProject({
+        projectId: project.id,
+        instanceId,
+      }))
+    ) {
+      return yield* failure(
+        "provider_unavailable",
+        `Provider instance ${instanceId} is not enabled for this project.`,
+      );
+    }
+    return {
+      modelSelection: resolved.modelSelection,
+      runtimeMode: yield* resolveRuntimeMode(modes.task, undefined, resolved),
+    };
   });
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
@@ -2762,11 +2782,11 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && bindToCurrentThread) {
         return yield* failure("invalid_request", BOUND_TARGET_REFUSAL);
       }
-      const modelSelection = yield* resolveScheduledTaskSelection(
+      const { modelSelection, runtimeMode } = yield* resolveScheduledTaskSelection(
         project,
         parent?.thread.modelSelection ?? null,
         input.target,
-        limits.runtimeMode,
+        { caller: limits.runtimeMode, task: limits.runtimeMode },
       );
       const derivedTitle = promptTitle(input.prompt);
       const title =
@@ -2795,7 +2815,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
-        runtimeMode: limits.runtimeMode,
+        runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
@@ -2894,6 +2914,15 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        const { modelSelection, runtimeMode } =
+          input.target === undefined
+            ? existing
+            : yield* resolveScheduledTaskSelection(
+                yield* requireProject(existing.projectId),
+                existing.modelSelection,
+                input.target,
+                { caller: limits.runtimeMode, task: existing.runtimeMode },
+              );
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -2918,16 +2947,8 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
-          modelSelection:
-            input.target === undefined
-              ? existing.modelSelection
-              : yield* resolveScheduledTaskSelection(
-                  yield* requireProject(existing.projectId),
-                  existing.modelSelection,
-                  input.target,
-                  limits.runtimeMode,
-                ),
-          runtimeMode: existing.runtimeMode,
+          modelSelection,
+          runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,

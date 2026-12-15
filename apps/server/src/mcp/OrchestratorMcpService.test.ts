@@ -3809,6 +3809,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   describe("the base branch of an unbound scheduled task", () => {
     const projectId = ProjectId.make("project:scheduled-base");
     const workspaceRoot = "/repo/scheduled-base";
+    const museId = ProviderInstanceId.make("muse");
+    const disabledInstanceId = ProviderInstanceId.make("codex-off");
     const existing: ScheduledTask = {
       id: ScheduledTaskId.make("scheduled-task:base"),
       title: "Nightly",
@@ -3882,13 +3884,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               },
             })),
           },
+          {
+            ...providerSnapshot({ instanceId: museId, driver: ProviderDriverKind.make("muse") }),
+            models: [{ slug: "muse-1", name: "muse-1", isCustom: false, capabilities: null }],
+            supportedRuntimeModes: ["approval-required", "auto-accept-edits"],
+          },
+          providerSnapshot({
+            instanceId: disabledInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5",
+          }),
         ],
-        adapterInstanceIds: [existing.modelSelection.instanceId],
+        adapterInstanceIds: [existing.modelSelection.instanceId, museId, disabledInstanceId],
         wrapGit: (real) => GitVcsDriver.GitVcsDriver.of({ ...real, ...git }),
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
             ...real,
             getThreadShell: () => Effect.succeed(null),
+            isProviderInstanceEnabledForProject: ({ instanceId }) =>
+              Effect.succeed(instanceId !== disabledInstanceId),
           }),
         wrapProjects: (real) =>
           ProjectService.ProjectService.of({
@@ -3997,6 +4011,46 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           .updateScheduledTask(client, { scheduledTaskId: existing.id, target: { model: "gpt-6" } })
           .pipe(Effect.flip);
         assert.equal(refused.code, "invalid_request");
+      }),
+    );
+
+    it.effect("checks a target's provider the way delegate_task does", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+              inputs,
+            ),
+          ),
+        );
+        const fullAccess: McpInvocationScope = {
+          ...client,
+          client: { ...client.client!, access: "full-access" },
+        };
+        // Every run would fail to launch on a provider the project disables.
+        const refused = yield* mcp
+          .scheduleTask(fullAccess, {
+            projectId,
+            prompt: "Check the build",
+            schedule,
+            target: { providerInstanceId: disabledInstanceId },
+          })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "provider_unavailable");
+        // A mode the provider lacks would run as approval-required and wait unattended.
+        yield* mcp.scheduleTask(fullAccess, {
+          projectId,
+          prompt: "Check the build",
+          schedule,
+          target: { providerInstanceId: museId },
+        });
+        assert.deepEqual(
+          (yield* Ref.get(inputs)).map((input) => [input.modelSelection, input.runtimeMode]),
+          [[{ instanceId: museId, model: "muse-1" }, "auto-accept-edits"]],
+        );
       }),
     );
 

@@ -38,9 +38,19 @@ function isPrivateEntryName(entryName: string): boolean {
   return PRIVATE_ENTRY_NAMES.has(entryName) || PARTITIONED_MODELS_CACHE_PATTERN.test(entryName);
 }
 
+const UNUSED_SQLITE_DIRECTORY = "sqlite-unused";
 // Finder maintains metadata separately for each directory, including shadow homes.
-const SHADOW_LOCAL_ENTRY_NAMES = new Set(["log", "memories", "tmp", ".DS_Store"]);
+const SHADOW_LOCAL_ENTRY_NAMES = new Set([
+  "log",
+  "memories",
+  "tmp",
+  ".DS_Store",
+  UNUSED_SQLITE_DIRECTORY,
+]);
 const SQLITE_ENTRY_NAME = /\.sqlite(?:-(?:wal|shm|journal))?$/i;
+// Codex writes these under CODEX_SQLITE_HOME, which is the shared home for a shadow.
+const isSqliteHomeEntryName = (entryName: string) =>
+  entryName === "db-backups" || SQLITE_ENTRY_NAME.test(entryName);
 // Shadow homes may create local runtime locks first; replace them with shared links because they guard shared state.
 const REPLACEABLE_SHARED_RUNTIME_ENTRIES = new Set([
   "mcp-oauth-locks",
@@ -83,10 +93,18 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
 // opened through a shadow-home link gets a second WAL, which corrupts it. Shadow homes open the
 // shared databases directly. An explicit CODEX_SQLITE_HOME is kept, and Codex ranks `sqlite_home`
 // from the config.toml these homes share above both.
-export function codexHomeEnvironment(layout: CodexHomeLayout, environment: NodeJS.ProcessEnv) {
-  if (layout.mode !== "authOverlay" || environment.CODEX_SQLITE_HOME?.trim()) return environment;
+export const codexHomeEnvironment = Effect.fn("codexHomeEnvironment")(function* (
+  layout: CodexHomeLayout,
+  environment: NodeJS.ProcessEnv,
+) {
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const explicit = Object.entries(environment).some(
+    ([name, value]) =>
+      (windows ? name.toUpperCase() : name) === "CODEX_SQLITE_HOME" && value?.trim(),
+  );
+  if (layout.mode !== "authOverlay" || explicit) return environment;
   return { ...environment, CODEX_SQLITE_HOME: layout.sharedHomePath };
-}
+});
 
 // Codex accepts bundled plugins only from this path under CODEX_HOME. The shared
 // config names the original home, so shadow homes must override it through their .tmp link.
@@ -446,7 +464,7 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     if (
       !isPrivateEntryName(entryName) &&
       !SHADOW_LOCAL_ENTRY_NAMES.has(entryName) &&
-      !SQLITE_ENTRY_NAME.test(entryName)
+      !isSqliteHomeEntryName(entryName)
     ) {
       entries.add(entryName);
     }
@@ -466,31 +484,53 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     { discard: true },
   );
 
-  // Older setups linked SQLite files here. A real one may hold commits the shared database lacks,
-  // so it stays in place, unused.
-  const unusedSqliteFiles = yield* Effect.filter(
-    shadowEntryNames.filter((entryName) => SQLITE_ENTRY_NAME.test(entryName)),
+  const sqliteEntryStates = yield* Effect.forEach(
+    shadowEntryNames.filter(isSqliteHomeEntryName),
     (entryName) =>
       removeShadowSymlink({
         fileSystem,
         sharedHomePath: layout.sharedHomePath,
         effectiveHomePath,
         entryName,
-      }).pipe(
-        Effect.flatMap((state) =>
-          state._tag !== "NotSymlink" || /-shm$/i.test(entryName)
-            ? Effect.succeed(false)
-            : fileSystem.stat(path.join(effectiveHomePath, entryName)).pipe(
-                Effect.map((info) => info.size > 0n),
-                Effect.orElseSucceed(() => false),
-              ),
-        ),
-      ),
+      }).pipe(Effect.map((state) => ({ entryName, state }))),
   );
-  if (unusedSqliteFiles.length > 0) {
+  const realSqliteEntryNames = new Set(
+    sqliteEntryStates.flatMap(({ entryName, state }) =>
+      state._tag === "NotSymlink" ? [entryName] : [],
+    ),
+  );
+  // Older setups linked the shared databases here, and Windows SQLite wrote sidecars beside the
+  // links. With no database beside it, SQLite would delete a WAL or journal, or replay it onto
+  // whatever database opens that path next, so move it where SQLite never looks.
+  const strandedSidecars = [...realSqliteEntryNames].filter((entryName) => {
+    const database = entryName.replace(/-(?:wal|shm|journal)$/i, "");
+    return database !== entryName && !realSqliteEntryNames.has(database);
+  });
+  if (strandedSidecars.length > 0) {
+    const unusedPath = path.join(effectiveHomePath, UNUSED_SQLITE_DIRECTORY);
+    // rename replaces an existing file, which may be one an earlier setup moved.
+    const moveAside = (entryName: string) =>
+      fileSystem.exists(path.join(unusedPath, entryName)).pipe(
+        Effect.flatMap((taken) =>
+          taken
+            ? Effect.succeed(false)
+            : fileSystem
+                .rename(path.join(effectiveHomePath, entryName), path.join(unusedPath, entryName))
+                .pipe(Effect.as(true)),
+        ),
+        Effect.orElseSucceed(() => false),
+      );
+    const moved = yield* fileSystem.makeDirectory(unusedPath, { recursive: true }).pipe(
+      Effect.andThen(Effect.filter(strandedSidecars, moveAside)),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
     yield* Effect.logWarning(
-      "Codex shadow home has SQLite files that Codex no longer opens. They may hold history the shared home lacks.",
-      { effectiveHomePath, sharedHomePath: layout.sharedHomePath, files: unusedSqliteFiles },
+      "Codex shadow home had SQLite files that no database there uses. They may hold history the shared home lacks, so they were moved aside; any that could not be moved stay in place.",
+      {
+        movedTo: unusedPath,
+        moved,
+        notMoved: strandedSidecars.filter((entryName) => !moved.includes(entryName)),
+      },
     );
   }
 

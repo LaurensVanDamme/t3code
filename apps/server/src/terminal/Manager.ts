@@ -2094,13 +2094,17 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     if (Option.isSome(config)) {
       vendorCli = config.value.setupMode !== "managed";
       const hostEnvironment = yield* HostProcess.Environment;
-      // Like the provider, a shadow shares the home its instance environment's CODEX_HOME names.
+      // Like the provider, an existing-Codex shadow shares the home its instance environment's
+      // CODEX_HOME names; managed Codex takes its home from settings alone.
       const environmentHome = (yield* mergeProviderInstanceEnvironment(
         instance.environment,
         hostEnvironment,
       )).CODEX_HOME?.trim();
       const layout = yield* resolveCodexHomeLayout(
-        config.value.shadowHomePath.trim() && !config.value.homePath.trim() && environmentHome
+        config.value.setupMode !== "managed" &&
+          config.value.shadowHomePath.trim() &&
+          !config.value.homePath.trim() &&
+          environmentHome
           ? { ...config.value, homePath: environmentHome }
           : config.value,
       ).pipe(Effect.provideService(Path.Path, input.path));
@@ -2108,7 +2112,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
         resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
       if (layout.mode === "authOverlay") {
         // The terminal overlays this env on the host's, so a host CODEX_SQLITE_HOME still counts.
-        const launch = codexHomeEnvironment(layout, { ...hostEnvironment, ...resolved });
+        const launch = yield* codexHomeEnvironment(layout, { ...hostEnvironment, ...resolved });
         resolved = { ...resolved, CODEX_SQLITE_HOME: launch.CODEX_SQLITE_HOME };
       }
     }

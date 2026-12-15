@@ -2379,7 +2379,7 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     instanceId,
     settings,
     // Managed setup runs its private runtime, so only an existing Codex looks on the vendor PATH.
-    environment: codexHomeEnvironment(
+    environment: yield* codexHomeEnvironment(
       homeLayout,
       config.setupMode === "managed"
         ? mergedEnvironment

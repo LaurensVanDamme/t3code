@@ -120,7 +120,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     );
     // Ambient CLI overrides cannot redirect a T3-owned token to a different provider.
     const environment: NodeJS.ProcessEnv = {
-      ...codexHomeEnvironment(homeLayout, options.environment),
+      ...(yield* codexHomeEnvironment(homeLayout, options.environment)),
       CODEX_HOME: homePath,
     };
     delete environment.ACCESS_TOKEN;

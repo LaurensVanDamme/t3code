@@ -237,7 +237,7 @@ export const CodexDriver: ProviderDriver<
         ? { ...config, homePath: environmentHome }
         : config;
     const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
-    const processEnv = codexHomeEnvironment(homeLayout, instanceEnvironment);
+    const processEnv = yield* codexHomeEnvironment(homeLayout, instanceEnvironment);
     let loginChanged = Deferred.makeUnsafe<void>();
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({

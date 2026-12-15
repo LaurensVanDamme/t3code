@@ -51,17 +51,21 @@ export const make = Effect.gen(function* () {
   const environment = yield* HostProcess.Environment;
   const environmentToken = GitLabCli.environmentToken(environment);
 
-  const run = (args: ReadonlyArray<string>, timeoutMs = 10_000) =>
+  const run = (
+    args: ReadonlyArray<string>,
+    { timeoutMs = 10_000, allowNonZeroExit = false } = {},
+  ) =>
     process.run({
       operation: "GitLabCredentials.get",
       command: "glab",
       args,
       cwd: workingDirectory,
       env: STORED_ONLY_ENV,
-      allowNonZeroExit: true,
+      allowNonZeroExit,
       timeoutMs,
       maxOutputBytes: 64 * 1024,
     });
+  // glab exits 0 with no output for an unset key, so any other exit is a failed read, not unset.
   const glab = (args: ReadonlyArray<string>) =>
     run(args).pipe(Effect.map((output) => output.stdout.trim()));
 
@@ -79,7 +83,10 @@ export const make = Effect.gen(function* () {
       ["auth", "status", "--all"],
       ["auth", "status"],
     ]) {
-      const output = yield* run(args, 30_000).pipe(Effect.option);
+      // `auth status` exits non-zero when any host fails its check.
+      const output = yield* run(args, { timeoutMs: 30_000, allowNonZeroExit: true }).pipe(
+        Effect.option,
+      );
       if (Option.isNone(output)) {
         answered = false;
         continue;

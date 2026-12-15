@@ -402,13 +402,6 @@ export function useThreadActions() {
     reportFailure: false,
     refresh: true,
   });
-  const loadArchivedShellSnapshot = useAtomQueryRunner(
-    orchestrationEnvironment.archivedShellSnapshot,
-    {
-      reportFailure: false,
-      refresh: true,
-    },
-  );
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
     reportFailure: false,
   });
@@ -673,29 +666,6 @@ export function useThreadActions() {
         )
         ? worktreePath
         : null;
-      // Without worktreeThreadIds, deleting an archived thread must re-check a fresh
-      // archived snapshot so a concurrent archive on another client keeps its checkout.
-      if (archivedThread === null) {
-        return worktreePath;
-      }
-      const freshArchived = await loadArchivedShellSnapshot({
-        environmentId: threadRef.environmentId,
-        input: {},
-      });
-      if (freshArchived._tag !== "Success") {
-        return null;
-      }
-      const survivingFreshArchived = freshArchived.value.threads.filter(
-        (entry) => entry.id !== threadRef.threadId && !removedIds.has(entry.id),
-      );
-      const currentLiveProjects = readProjects().filter(
-        (project) => project.environmentId === threadRef.environmentId,
-      );
-      return getOrphanedWorktreePathForThread(
-        [...candidates, ...readSurvivingLiveThreads(), ...survivingFreshArchived],
-        threadRef.threadId,
-        [...knownProjects, ...currentLiveProjects, ...freshArchived.value.projects],
-      );
     };
     const orphanedWorktreePath = await findOrphanedWorktreePath(survivingThreads);
     const displayWorktreePath = orphanedWorktreePath

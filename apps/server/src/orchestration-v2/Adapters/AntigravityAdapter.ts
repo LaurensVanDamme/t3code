@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   type OrchestrationV2ProviderCapabilities,
   type ProviderSetupError,
+  type ServerProviderSkill,
 } from "@t3tools/contracts";
 import type { SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -16,6 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as EffectAcpErrors from "effect-acp/errors";
 
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
@@ -63,6 +65,11 @@ import {
   normalizeAntigravityToolCall,
 } from "../../provider/acp/AntigravityProtocol.ts";
 import { isAntigravitySignInRequiredError } from "../../provider/antigravityAuthSupport.ts";
+import {
+  antigravityMentionedSkills,
+  hasAntigravitySkillMention,
+  MAX_SKILL_BYTES,
+} from "../../provider/Drivers/AntigravitySkills.ts";
 import {
   AcpProviderCapabilities,
   makeAcpAdapter,
@@ -122,6 +129,7 @@ export interface AntigravityAdapterOptions {
   readonly continuationRequests?: Parameters<typeof makeAcpAdapter>[0]["continuationRequests"];
   /** The agent's GEMINI_HOME. Its session logs show turns that ended on an upstream error. */
   readonly profileDirectory?: string;
+  readonly discoverSkills?: (cwd: string) => Effect.Effect<ReadonlyArray<ServerProviderSkill>>;
 }
 
 /**
@@ -164,7 +172,44 @@ interface AntigravityFlavorServices {
 export function makeAntigravityAcpAdapterFlavor(
   options: AntigravityAdapterOptions & AntigravityFlavorServices,
 ): AcpAdapterFlavor {
-  const { profileDirectory } = options;
+  const { profileDirectory, discoverSkills } = options;
+  // Antigravity expands a native `/name` only at the start of a prompt and keeps user-only skills
+  // out of the model's catalog. Inline the file: client reads outside the cwd are refused.
+  const rewriteSkillMentions = Effect.fn("AntigravityAdapter.rewriteUserText")(function* (
+    text: string,
+    turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+  ) {
+    const cwd = turnInput.runtimePolicy.cwd;
+    // Mentions in inline handoff history were invoked on an earlier turn.
+    const ownText = text.slice(turnInput.inlineContextLength ?? 0);
+    if (
+      discoverSkills === undefined ||
+      turnInput.message.createdBy !== "user" ||
+      !cwd ||
+      !hasAntigravitySkillMention(ownText)
+    ) {
+      return text;
+    }
+    const mentioned = antigravityMentionedSkills(ownText, yield* discoverSkills(cwd));
+    const blocks = (yield* Effect.forEach(mentioned, (skill) => {
+      const tag = `skill name="${skill.name}" path="${skill.path}"`;
+      // An oversized SKILL.md is named rather than sent with every mention.
+      return options.fileSystem.stat(skill.path).pipe(
+        Effect.flatMap((info) =>
+          info.size > BigInt(MAX_SKILL_BYTES)
+            ? Effect.succeed(`<${tag} />`)
+            : options.fileSystem
+                .readFileString(skill.path)
+                .pipe(Effect.map((contents) => `<${tag}>\n${contents.trim()}\n</skill>`)),
+        ),
+        Effect.map((block) => [block]),
+        Effect.orElseSucceed(() => []),
+      );
+    })).flat();
+    return blocks.length === 0
+      ? text
+      : `${text}\n\nThe user invoked these skills. Follow their instructions:\n\n${blocks.join("\n\n")}`;
+  });
   const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string>) => [
     ...(cwd === null ? [] : [cwd]),
     ...extraRoots,
@@ -302,6 +347,7 @@ export function makeAntigravityAcpAdapterFlavor(
     deferMcpTools: "proxy",
     sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
     makeRuntime,
+    rewriteUserText: rewriteSkillMentions,
     buildAttachmentPrompt: ({ text, attachments, resolveAttachmentPath, promptCapabilities }) =>
       buildAntigravityPrompt({
         input: text,

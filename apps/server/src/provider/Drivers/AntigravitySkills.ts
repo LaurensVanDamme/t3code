@@ -5,6 +5,7 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { parse as parseYamlDocument } from "yaml";
 
 import { quoteColonPlainScalars } from "./skillFrontmatter.ts";
@@ -39,7 +40,7 @@ export function antigravityUserSkillDirectories(
 /** Scope of the skills agy bundles. agy activates only some of them, and lists those as commands. */
 export const ANTIGRAVITY_BUILTIN_SKILL_SCOPE = "system";
 
-const MAX_SKILL_BYTES = 1_000_000;
+export const MAX_SKILL_BYTES = 1_000_000;
 const MAX_SCAN_BYTES = 8_000_000;
 const MAX_SCAN_ENTRIES = 10_000;
 const MAX_INHERIT_DEPTH = 10;
@@ -162,6 +163,24 @@ function parseSkillFrontmatter(contents: string, fileName: string) {
   } catch {
     return undefined;
   }
+}
+
+export function hasAntigravitySkillMention(text: string): boolean {
+  return !text.matchAll(SKILL_MENTION_PATTERN).next().done;
+}
+
+/** Enabled skills the text mentions, once each, in mention order. */
+export function antigravityMentionedSkills(
+  text: string,
+  skills: ReadonlyArray<ServerProviderSkill>,
+): ReadonlyArray<ServerProviderSkill> {
+  const byName = new Map(skills.flatMap((skill) => (skill.enabled ? [[skill.name, skill]] : [])));
+  const mentioned = new Set<ServerProviderSkill>();
+  for (const match of text.matchAll(SKILL_MENTION_PATTERN)) {
+    const skill = byName.get(match[2] ?? "");
+    if (skill !== undefined) mentioned.add(skill);
+  }
+  return [...mentioned];
 }
 
 /** The native loader orders child paths with Go's URL.EscapedPath encoding. */

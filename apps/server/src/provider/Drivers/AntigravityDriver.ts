@@ -1185,6 +1185,17 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       profileDirectory,
+      discoverSkills: (cwd) =>
+        discoverAntigravitySkills({
+          cwd,
+          userHome,
+          profileDirectory,
+          expandsHome: antigravityExpandsSkillsConfigHome(activeObservation?.executable.version),
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.orElseSucceed(() => []),
+        ),
       onSessionStarted: (started, cwd, session) =>
         provider
           .onSessionStarted(started, cwd, session)

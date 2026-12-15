@@ -497,8 +497,8 @@ export interface AcpAdapterFlavor {
   ) => Effect.Effect<AcpPromptOutcomeCheck>;
   readonly requiresSignIn?: (cause: unknown) => boolean;
   /**
-   * Runs before attachment paths, T3 instructions and native slash-command detection,
-   * so a rewrite can turn the user's text into a native command.
+   * Runs on turns and steers before attachment paths, T3 instructions and native slash-command
+   * detection, so a rewrite can turn the user's text into a native command.
    */
   readonly rewriteUserText?: (
     text: string,
@@ -13114,6 +13114,26 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           return yield* runtimeTransitionPermit.withPermit(startTurnUnlocked(turnInput));
         });
 
+        // A steer is the user's words too. The running turn supplies the rest of the hook's input.
+        const rewriteSteerText = Effect.fnUntraced(function* (
+          steer: ProviderAdapter.ProviderAdapterSteerInput,
+        ) {
+          const context = yield* Ref.get(activeTurn);
+          if (flavor.rewriteUserText === undefined || context === null) return steer;
+          const text = yield* flavor
+            .rewriteUserText(steer.message.text, {
+              ...context.input,
+              message: steer.message,
+              inlineContextLength: 0,
+            })
+            .pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+            );
+          return text === steer.message.text
+            ? steer
+            : { ...steer, message: { ...steer.message, text } };
+        });
+
         const steerWithPrompt = Effect.fn("AcpAdapter.steerWithPrompt")(function* (
           turnInput: ProviderAdapter.ProviderAdapterSteerInput,
           trackSteer = true,
@@ -13716,7 +13736,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               }
             : {}),
           steerTurn: Effect.fn("AcpAdapter.steerTurn")(
-            function* (turnInput) {
+            function* (steer) {
+              const turnInput = yield* rewriteSteerText(steer);
               if (steersWithPrompt) return yield* steerWithPrompt(turnInput);
               const steering = flavor.steering;
               // A text-only steer leaves attachments to the orchestrator's restart.

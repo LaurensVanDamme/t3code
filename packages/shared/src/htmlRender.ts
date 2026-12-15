@@ -547,12 +547,13 @@ var clearSelection=function(){
   if(!cleared){cleared=true;postSelection({text:""});}
 };
 var reportSelection=function(){
+  if(pointerDown){pendingReport=true;return;}
   var selection=getSelection(),active=document.activeElement;
-  var text=selection&&selection.rangeCount?selection.toString():"";
-  if(!text.trim()||active&&(active.isContentEditable||/^(?:INPUT|TEXTAREA)$/.test(active.tagName))){
+  if(!selection||!selection.rangeCount||selection.isCollapsed||active&&(active.isContentEditable||/^(?:INPUT|TEXTAREA)$/.test(active.tagName))){
     return clearSelection();
   }
-  if(pointerDown){pendingReport=true;return;}
+  var text=selection.toString();
+  if(!text.trim())return clearSelection();
   var bounds=selection.getRangeAt(selection.rangeCount-1).getBoundingClientRect();
   cleared=false;
   postSelection({

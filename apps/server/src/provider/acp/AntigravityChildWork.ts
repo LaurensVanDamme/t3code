@@ -1392,6 +1392,25 @@ const isStopNotice = (message: ChildMessage) =>
   (message.content ?? "").startsWith("[Notice]") &&
   STOP_NOTICE_REASONS.some((reason) => message.content?.includes(reason));
 
+// The runtime's notices for a child that ended its turn without send_message or stopped on an
+// error. agy 1.5.18 names the child only in this text, not in `sourceMetadata`.
+const CHILD_END_NOTICES = [
+  /^Subagent ([A-Za-z0-9-]{1,64}) has gone idle\./u,
+  /^The subagent [^\r\n]*? with id "([A-Za-z0-9-]{1,64})" encountered an error and has either stopped or failed to start execution:/u,
+];
+
+const reportingChildId = (message: ChildMessage) => {
+  if (message.sender !== "system") return message.sender;
+  if (message.sourceMetadata?.conversationId !== undefined) {
+    return message.sourceMetadata.conversationId;
+  }
+  for (const notice of CHILD_END_NOTICES) {
+    const childId = notice.exec(message.content ?? "")?.[1];
+    if (childId !== undefined) return childId;
+  }
+  return undefined;
+};
+
 /**
  * Latest report per child in the parent's inbox (an undated report counts as the latest), and
  * when agy last told the parent that it stopped all of its subagents.
@@ -1400,10 +1419,7 @@ async function readParentInbox(profileRoot: string, rootSessionId: string) {
   const reported = new Map<string | undefined, number>();
   let stoppedAt: number | undefined;
   await forEachInboxMessage(profileRoot, rootSessionId, (message) => {
-    // A child that ends its turn without send_message is reported by the runtime's
-    // "has gone idle" notice, which names the child only in its metadata.
-    const childId =
-      message.sender === "system" ? message.sourceMetadata?.conversationId : message.sender;
+    const childId = reportingChildId(message);
     const time = messageTime(message, Number.POSITIVE_INFINITY);
     reported.set(childId, Math.max(reported.get(childId) ?? Number.NEGATIVE_INFINITY, time));
     const noticeAt = isStopNotice(message) ? messageTime(message, Number.NaN) : Number.NaN;

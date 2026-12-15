@@ -573,7 +573,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
     }),
   );
 
-  it.effect("counts a detached child the runtime reported idle as no longer at work", () =>
+  it.effect("counts a detached child the runtime reported idle or errored as not at work", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -613,13 +613,49 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         },
       });
 
+      // agy 1.5.18 names the child only in the text of its idle and error notices.
+      const child = (conversationId: string, callId: string) =>
+        Effect.all([
+          writeJson([ROOT, ".system_generated", "subagents", `${conversationId}.json`], {
+            conversationId,
+            subagentDescriptor: { typeName: "research", role: LAUNCH.role },
+            state: "SUBAGENT_STATE_ALIVE",
+          }),
+          writeJson([conversationId, ".system_generated", "messages", "launch.json"], {
+            sender: ROOT,
+            content: LAUNCH.prompt,
+            sourceMetadata: {
+              tool: { conversationId: ROOT, toolCall: { id: callId, name: "invoke_subagent" } },
+            },
+          }),
+        ]);
+      const idle = "1b591388-d9d9-439d-a2a0-90932fd25b39";
+      const errored = "2c591388-d9d9-439d-a2a0-90932fd25b39";
+      const alive = "3d591388-d9d9-439d-a2a0-90932fd25b39";
+      yield* child(idle, "call_idle_text");
+      yield* child(errored, "call_errored");
+      yield* child(alive, "call_alive");
+      yield* writeJson([ROOT, ".system_generated", "messages", "idle-text.json"], {
+        sender: "system",
+        priority: "MESSAGE_PRIORITY_HIGH",
+        timestamp: "2026-12-02T07:37:19.307445Z",
+        content: `Subagent ${idle} has gone idle. This was the subagent's most recent response: Subagent ${alive} has gone idle.`,
+      });
+      yield* writeJson([ROOT, ".system_generated", "messages", "error.json"], {
+        sender: "system",
+        priority: "MESSAGE_PRIORITY_HIGH",
+        timestamp: "2026-11-29T14:26:50.961796Z",
+        renderDetails: { messageTitle: "Error from Reviewer (research)" },
+        content: `The subagent Reviewer (research) with id "${errored}" encountered an error and has either stopped or failed to start execution: agent executor error: EOF`,
+      });
+
       expect(
         yield* readAntigravityChildrenAtWork({
           profileDirectory: profile,
           rootSessionId: ROOT,
-          toolCallIds: ["call_idle"],
+          toolCallIds: ["call_idle", "call_idle_text", "call_errored", "call_alive"],
         }),
-      ).toEqual({ atWork: [], parked: [], ended: [] });
+      ).toEqual({ atWork: ["call_alive"], parked: [], ended: [] });
     }),
   );
 

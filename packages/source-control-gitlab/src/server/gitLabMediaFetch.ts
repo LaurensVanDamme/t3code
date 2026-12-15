@@ -50,7 +50,9 @@ export const make = Effect.gen(function* () {
           Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
         );
       const location = response.headers.location;
-      if (response.status < 300 || response.status >= 400) return response;
+      if (response.status === 304 || response.status < 300 || response.status >= 400) {
+        return response;
+      }
       if (!location || hop >= MAX_REDIRECTS) return null;
       const next = URL.parse(location, target);
       if (next === null || next.protocol !== "https:" || next.username || next.password) {

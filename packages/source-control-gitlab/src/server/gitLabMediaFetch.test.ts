@@ -62,13 +62,20 @@ function fetchWith(
 }
 
 describe("GitLabMediaFetch", () => {
-  it.effect("reads the upload through the API with the glab login for its host", () => {
-    const { status, requests } = fetchWith("stored", () => new Response(null, { status: 200 }));
-    return Effect.gen(function* () {
-      expect(yield* status).toBe(200);
-      expect(requests).toEqual([[API, "Bearer stored"]]);
-    });
-  });
+  // A revalidation's 304 is the answer, not a redirect without a location.
+  it.effect.each([200, 304])(
+    "reads the upload through the API with the glab login for its host (%i)",
+    (upstream) => {
+      const { status, requests } = fetchWith(
+        "stored",
+        () => new Response(null, { status: upstream }),
+      );
+      return Effect.gen(function* () {
+        expect(yield* status).toBe(upstream);
+        expect(requests).toEqual([[API, "Bearer stored"]]);
+      });
+    },
+  );
 
   it.effect("keeps the token off the object store a redirect hands the upload to", () => {
     const { status, requests } = fetchWith("stored", (url) =>

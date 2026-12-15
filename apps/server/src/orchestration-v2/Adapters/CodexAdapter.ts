@@ -2674,6 +2674,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     requirements?.allowedPermissionProfiles != null ||
                     requirements?.defaultPermissions != null,
                 ),
+                // Only the optional table waits on this read, so a silent app-server must not
+                // stall the turn until the app-server deadline.
+                Effect.timeout("5 seconds"),
                 Effect.tap((managed) =>
                   Effect.sync(() => {
                     profileRequirements = managed;
@@ -2681,9 +2684,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
                 // Unknown requirements keep the bare policy rather than risk granting more.
                 Effect.catch(() =>
-                  Effect.logDebug("Codex requirements read failed.").pipe(Effect.as(true)),
+                  Effect.logDebug("Codex requirements read failed or timed out.").pipe(
+                    Effect.as(true),
+                  ),
                 ),
-                withAppServerDeadline("configRequirements/read"),
               ),
         );
         const now = yield* DateTime.now;

@@ -350,10 +350,19 @@ describe("CodexAdapter runtime policy", () => {
       extraRoots: [],
       sandboxPolicy: { type: "workspaceWrite" },
     },
+    {
+      name: "no legacy table when the requirements read does not answer",
+      runtimeMode: "auto" as const,
+      config: { sandbox_workspace_write: { writable_roots: ["/cache"], network_access: true } },
+      requirements: "silent" as const,
+      extraRoots: [],
+      sandboxPolicy: { type: "workspaceWrite" },
+    },
   ])(
     "starts $runtimeMode turns with $name from the Codex config",
     ({ runtimeMode, config, requirements, extraRoots, sandboxPolicy }) =>
       Effect.gen(function* () {
+        const requirementsAsked = yield* Deferred.make<void>();
         const { thread, controller } = yield* openCodexHarness({
           scenario: `codex-workspace-write-${runtimeMode}`,
           runtimePolicy: {
@@ -374,11 +383,23 @@ describe("CodexAdapter runtime policy", () => {
                 : method === "configRequirements/read"
                   ? requirements === "error"
                     ? Effect.fail(codexRpcError(method, -32601, "Method not found"))
-                    : Effect.succeed({ requirements: requirements ?? null })
+                    : requirements === "silent"
+                      ? Deferred.succeed(requirementsAsked, undefined).pipe(
+                          Effect.andThen(Effect.never),
+                        )
+                      : Effect.succeed({ requirements: requirements ?? null })
                   : fallback(),
           },
         });
-        yield* thread.turn("fetch the docs");
+        const turn = yield* thread
+          .turn("fetch the docs")
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        if (requirements === "silent") {
+          yield* Deferred.await(requirementsAsked);
+          // Past the app-server deadline, which would retire the app-server and fail the turn.
+          yield* TestClock.adjust("2 minutes");
+        }
+        yield* Fiber.join(turn);
         const turnStart = controller.requests().find((r) => r.method === "turn/start")?.params as {
           readonly sandboxPolicy?: unknown;
         };

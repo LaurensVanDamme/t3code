@@ -47,6 +47,26 @@ const TRAILING_BOUNDARY = /[.!?؟۔।॥。！？\n]["'”’)\]\s]*$/u;
  * code blocks, and the markdown offset spoken through; null when there is nothing new. Markdown
  * offsets, not speech offsets, keep markup that parses differently later from repeating speech.
  */
+// Only a whole short utterance counts, so "stop using that library" still reaches the agent.
+const STOP_COMMANDS = new Set([
+  "stop",
+  "voice off",
+  "end conversation",
+  "end voice conversation",
+  "stop voice conversation",
+  "stop listening",
+]);
+
+/** Whether `transcript` is only a spoken command to end voice conversation. */
+export function isVoiceStopCommand(transcript: string): boolean {
+  const words = transcript
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  return STOP_COMMANDS.has(words.join(" "));
+}
+
 export function takeSpokenText(
   markdown: string,
   consumed: number,

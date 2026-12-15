@@ -17,7 +17,7 @@ The first time, your browser or the desktop app asks for microphone access.
 - Or run **Start voice conversation** from the command palette.
 - Or bind **Composer: Start or End Voice Conversation** in [Keybindings](./keybindings.md). It has no default shortcut.
 
-Do the same again to end it. It runs in one thread at a time; starting it in another thread ends it in the first. Leaving the thread ends it too; opening Settings doesn't. It's available once a thread has started, not in a new draft. While it's on, hover the button to see whether it's listening, speaking or waiting for the agent.
+Do the same again to end it, or say just "stop", "voice off" or "end conversation" when it listens; a cue confirms it ended. A longer sentence such as "stop using that library" is sent to the agent as usual. It runs in one thread at a time; starting it in another thread ends it in the first. Leaving the thread ends it too; opening Settings doesn't. It's available once a thread has started, not in a new draft. While it's on, hover the button to see whether it's listening, speaking or waiting for the agent.
 
 ## Taking turns
 

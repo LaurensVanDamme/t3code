@@ -349,6 +349,7 @@ import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useVoiceConversation } from "./useVoiceConversation";
+import { isVoiceStopCommand } from "@t3tools/client-runtime/voice-conversation";
 import { VoiceConversationButton } from "./VoiceConversationButton";
 import { useComposerContextImport } from "./useComposerContextImport";
 import {
@@ -2791,6 +2792,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    // A spoken stop command ends voice conversation instead of being sent.
+    if (options?.afterDictation && voiceConversation.on) {
+      const transcript = readComposerSnapshot().value;
+      if (isVoiceStopCommand(transcript)) {
+        applyPromptReplacementStable(0, transcript.length, "", { expectedText: transcript });
+        voiceConversation.stop();
+        return false;
+      }
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { SpeechPlayback } from "./readAloud.ts";
 import {
+  isVoiceStopCommand,
   createVoiceConversation,
   takeSpokenText,
   VOICE_CONVERSATION_TIMINGS,
@@ -106,6 +107,15 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
     { id: "answer", text: "New answer.", done: true },
   ]);
   expect(prepare).toHaveBeenLastCalledWith("New answer.", expect.any(AbortSignal));
+});
+
+it("treats only a whole short stop phrase as a stop command", () => {
+  expect(isVoiceStopCommand("Stop.")).toBe(true);
+  expect(isVoiceStopCommand(" Voice off! ")).toBe(true);
+  expect(isVoiceStopCommand("End conversation")).toBe(true);
+  expect(isVoiceStopCommand("Stop using that library.")).toBe(false);
+  expect(isVoiceStopCommand("Can we stop here?")).toBe(false);
+  expect(isVoiceStopCommand("")).toBe(false);
 });
 
 it("reads the first reply of a loaded thread without replies when it arrives finished", () => {

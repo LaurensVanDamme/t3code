@@ -369,6 +369,11 @@ export function useVoiceConversation(input: {
     /** Speech can be interrupted by talking, which the composer tells the user. */
     speaking: on && phase === "speaking",
     toggle: () => toggleVoiceConversation(threadKey),
+    /** Ends the conversation from a spoken stop command, with the stop cue as confirmation. */
+    stop: () => {
+      playVoiceCue("stop");
+      endVoiceConversation(threadKey);
+    },
     messageSent: () => conversation.messageSent(),
     typed: () => conversation.typed(),
   };

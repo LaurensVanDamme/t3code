@@ -136,6 +136,19 @@ export function pullRequestFootnoteExtensions(
   if (withMode === undefined) byMode.set(footnotes, (withMode = { ...base, footnotes }));
   return withMode;
 }
+
+const agentProseExtensions = new WeakMap<MarkdownExtensions, MarkdownExtensions>();
+
+/** An agent wrote it, as in the review guide: a single `~` stays text, as in chat. */
+export function pullRequestAgentProseExtensions(
+  extensions: MarkdownExtensions | undefined,
+): MarkdownExtensions {
+  const base = extensions ?? CHANGE_REQUEST_EXTENSIONS;
+  let prose = agentProseExtensions.get(base);
+  if (prose === undefined)
+    agentProseExtensions.set(base, (prose = { ...base, singleTilde: false }));
+  return prose;
+}
 const markdownExtensions = new Map<string, MarkdownExtensions>();
 
 /**

@@ -6,14 +6,15 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 import * as GitLabCli from "./GitLabCli.ts";
-import { parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
+import { type GitLabAuthStatusHost, parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
 
-/** How long a token, or the list of hosts glab holds a login for, is reused. */
+/** How long a token, or the list of hosts glab has config for, is reused. */
 const TOKEN_TTL = Duration.minutes(5);
 /** A missing login is asked again soon, so a fresh `glab auth login` applies. */
 const MISSING_TTL = Duration.seconds(10);
@@ -73,25 +74,40 @@ export const make = Effect.gen(function* () {
    * server answered, which can forge lines. Anyone can write a URL on any host into a merge
    * request, so a host missing here spawns nothing and gets no token.
    */
-  const knownHosts = Effect.fn("GitLabCredentials.knownHosts")(function* () {
+  const readHostTable = Effect.fn("GitLabCredentials.readHostTable")(function* () {
+    let answered = true;
     // glab 1.79+ lists every host only with `--all`; older glab rejects the flag.
     for (const args of [
       ["auth", "status", "--all"],
       ["auth", "status"],
     ]) {
-      const output = yield* run(args, 30_000);
-      const hosts = parseGitLabAuthStatusHosts(`${output.stdout}\n${output.stderr}`);
-      if (hosts.length > 0) return hosts;
+      const output = yield* run(args, 30_000).pipe(Effect.option);
+      if (Option.isNone(output)) {
+        answered = false;
+        continue;
+      }
+      const hosts = parseGitLabAuthStatusHosts(`${output.value.stdout}\n${output.value.stderr}`);
+      if (hosts.length > 0) return Option.some(hosts);
     }
-    return [];
+    return answered ? Option.some([]) : Option.none();
   });
-  const hostTable = yield* Cache.makeWith(
-    (_: "hosts") => knownHosts().pipe(Effect.orElseSucceed(() => [])),
-    {
-      capacity: 1,
-      timeToLive: (exit) =>
-        Exit.isSuccess(exit) && exit.value.length > 0 ? TOKEN_TTL : MISSING_TTL,
-    },
+  const lastHostTable = yield* Ref.make<ReadonlyArray<GitLabAuthStatusHost>>([]);
+  const hostTable = yield* Cache.makeWith((_: "hosts") => readHostTable(), {
+    capacity: 1,
+    // `auth status` calls every host's API, so one out of reach (VPN off) times it out. That read
+    // keeps the last table and waits as long as a good one before the next try.
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && Option.isSome(exit.value) && exit.value.value.length === 0
+        ? MISSING_TTL
+        : TOKEN_TTL,
+  });
+  const knownHosts = Cache.get(hostTable, "hosts").pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Ref.get(lastHostTable),
+        onSome: (hosts) => Ref.set(lastHostTable, hosts).pipe(Effect.as(hosts)),
+      }),
+    ),
   );
 
   /** `fallback` is what glab answers for a host it has no entry for: a top-level `token`, if set. */
@@ -107,7 +123,7 @@ export const make = Effect.gen(function* () {
   });
 
   const lookup = Effect.fn("GitLabCredentials.lookup")(function* (host: string) {
-    const hosts = yield* Cache.get(hostTable, "hosts");
+    const hosts = yield* knownHosts;
     // The login stored under the host itself, else one stored under an SSH alias whose `api_host`
     // is the host.
     const candidates = new Set(

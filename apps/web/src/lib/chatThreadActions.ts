@@ -4,6 +4,7 @@ import type { ProjectLastUsedSettings } from "@t3tools/client-runtime/state/proj
 import {
   isManagedSettingPath,
   managedRuntimeModeDenial,
+  resolveProjectProviderInstanceEnabled,
   type ManagedPolicySummary,
   type EnvironmentId,
   type ModelSelection,
@@ -73,11 +74,25 @@ export function resolveDefaultRuntimeMode(
     : projectSettings.settings.defaultRuntimeMode;
 }
 
+/** Whether the provider instance a selection names is still on for the project. */
+function isSelectionInstanceEnabled(
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+  serverSettings: ServerSettings | undefined,
+  projectId: ProjectId,
+): boolean {
+  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+  return (
+    provider?.enabled === true &&
+    (serverSettings === undefined ||
+      resolveProjectProviderInstanceEnabled(serverSettings, projectId, provider.instanceId))
+  );
+}
+
 /**
- * What a new thread in a project starts with when the draft has no pick of its
- * own: a setting configured on the project itself or locked by policy wins, then
- * the project's last user-used settings, then environment defaults. Only defaults give way
- * to the usage-limit fallback; a model the user last ran here is their pick.
+ * What a new thread in a project starts with when the draft has no pick of its own: a setting
+ * on the project or locked by policy, then the project's last user-used settings (while that
+ * provider is on), then environment defaults. Only defaults yield to the usage-limit fallback.
  */
 export function resolveNewThreadDefaults(input: {
   readonly projectId: ProjectId;
@@ -103,7 +118,13 @@ export function resolveNewThreadDefaults(input: {
   if (
     !projectSelection &&
     input.lastUsed &&
-    !isManagedSettingPath(input.managedPolicy, "defaultModelSelection")
+    !isManagedSettingPath(input.managedPolicy, "defaultModelSelection") &&
+    isSelectionInstanceEnabled(
+      input.lastUsed.modelSelection,
+      input.providers,
+      input.serverSettings,
+      input.projectId,
+    )
   ) {
     return { modelSelection: input.lastUsed.modelSelection, runtimeMode };
   }

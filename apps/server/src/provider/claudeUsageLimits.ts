@@ -206,7 +206,10 @@ export function claudeRateLimitEventToUpdate(
   // event's own window is the newer reading.
   if (info.rateLimitType && typeof info.utilization === "number") {
     const mapped = streamedWindow(info.rateLimitType, info.utilization, info.resetsAt, names);
-    if (mapped) windows.set(mapped.id, mapped);
+    if (mapped) {
+      const resetsAt = mapped.resetsAt ?? windows.get(mapped.id)?.resetsAt;
+      windows.set(mapped.id, resetsAt ? { ...mapped, resetsAt } : mapped);
+    }
   }
   if (windows.size === 0) return undefined;
   return { windows: [...windows.values()], ...(complete ? { clearsProbeFailure: true } : {}) };

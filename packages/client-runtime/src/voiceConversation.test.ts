@@ -1,0 +1,98 @@
+import { expect, it, vi } from "vite-plus/test";
+import type { SpeechPlayback } from "./readAloud.ts";
+import { createVoiceConversation, takeSpokenText } from "./voiceConversation.ts";
+
+function deferred<A>() {
+  let resolve: (value: A) => void = () => {};
+  const promise = new Promise<A>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const FENCE_OPEN = "Intro text.\n\n```ts\nconst a = 1. b = 2.\n";
+
+it.each([
+  {
+    name: "holds back a partial last sentence while streaming",
+    steps: [["First sentence. Second sen", false]],
+    spoken: ["First sentence."],
+  },
+  {
+    name: "speaks only what was added since the last call, across re-parsed markup",
+    steps: [
+      ["One. Two. Thr", false],
+      ["One. Two. Three is **here**. Fo", false],
+    ],
+    spoken: ["One. Two.", "Three is here."],
+  },
+  {
+    name: "never speaks a fenced code block, open or closed",
+    steps: [
+      [FENCE_OPEN, false],
+      [`${FENCE_OPEN}\`\`\`\n\nAfter it. More`, false],
+    ],
+    spoken: ["Intro text.\nAfter it."],
+  },
+  {
+    name: "flushes the tail once the reply is done",
+    steps: [
+      ["Last words", false],
+      ["Last words without a stop", true],
+    ],
+    spoken: ["Last words without a stop."],
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  steps: ReadonlyArray<readonly [string, boolean]>;
+  spoken: ReadonlyArray<string>;
+}>)("takeSpokenText $name", ({ steps, spoken }) => {
+  let consumed = 0;
+  const said: string[] = [];
+  for (const [markdown, done] of steps) {
+    const taken = takeSpokenText(markdown, consumed, done);
+    if (!taken) continue;
+    said.push(taken.text);
+    consumed = taken.consumed;
+  }
+  expect(said).toEqual(spoken);
+});
+
+it("reads only the reply streaming when it starts, and stops for good when a message is sent", async () => {
+  const started = deferred<void>();
+  const stop = vi.fn();
+  const prepare = vi.fn(async (): Promise<SpeechPlayback> => ({
+    play: async () => started.resolve(),
+    pause: () => {},
+    stop,
+    finished: new Promise<void>(() => {}),
+  }));
+  const conversation = createVoiceConversation({
+    prepare,
+    onSpeakingStart: () => {},
+    onError: () => {},
+  });
+  const finished = { id: "finished", text: "Already answered.", done: true };
+  const reply = { id: "reply", text: "One. Two. Thr", done: false };
+  conversation.start([finished, reply]);
+  await started.promise;
+  expect(prepare).toHaveBeenCalledWith("One. Two.", expect.any(AbortSignal));
+
+  // Older history loading in ahead of known replies is not read either.
+  conversation.update([{ id: "older", text: "Older answer.", done: true }, finished, reply]);
+  expect(prepare).toHaveBeenCalledTimes(1);
+
+  conversation.messageSent();
+  expect(stop).toHaveBeenCalled();
+  expect(conversation.getSnapshot().phase).toBe("waiting");
+
+  conversation.update([{ id: "reply", text: "One. Two. Three. Four.", done: true }]);
+  expect(prepare).toHaveBeenCalledTimes(1);
+
+  // The answer to the sent message is read.
+  conversation.update([
+    { id: "reply", text: "One. Two. Three. Four.", done: true },
+    { id: "answer", text: "New answer.", done: true },
+  ]);
+  expect(prepare).toHaveBeenLastCalledWith("New answer.", expect.any(AbortSignal));
+});

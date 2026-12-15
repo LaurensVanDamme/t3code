@@ -6,6 +6,7 @@
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./read-aloud": "./src/readAloud.ts",
+    "./voice-conversation": "./src/voiceConversation.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {
       "types": "./src/navigationEntries.ts",

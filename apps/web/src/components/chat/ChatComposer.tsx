@@ -348,6 +348,8 @@ import {
 import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
+import { useVoiceConversation } from "./useVoiceConversation";
+import { VoiceConversationButton } from "./VoiceConversationButton";
 import { useComposerContextImport } from "./useComposerContextImport";
 import {
   type LocalFilePathFallbackEntry,
@@ -2399,6 +2401,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // The chord is heard on the main window, so a pop-out's composer takes it only with focus.
     ...(backgroundThread || view !== window ? { targetRef: composerFormRef } : {}),
   });
+  const voiceConversationEnabled = routeKind === "server" && activeThread !== undefined;
+  const voiceConversation = useVoiceConversation({
+    threadRef: routeThreadRef,
+    threadKey: scopedThreadKey(routeThreadRef),
+    enabled: voiceConversationEnabled,
+  });
+  const showVoiceConversation = voiceConversationEnabled && settings.readAloud.provider !== "off";
   // The level row stands in for an empty draft from the first sound until the transcript lands, so
   // stopping never flashes the placeholder. A draft that already had text stays readable, and its
   // level floats above the composer instead.
@@ -2441,8 +2450,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Another draft's recording dims this mic in place, so the footer keeps its width.
   const showMic = speechInput.available || speechDownload || speechInput.busyElsewhere;
   const speechControls =
-    showMic || speechInput.state.phase === "error" ? (
+    showMic || showVoiceConversation || speechInput.state.phase === "error" ? (
       <>
+        {showVoiceConversation ? (
+          <VoiceConversationButton
+            on={voiceConversation.on}
+            shortcutLabel={shortcutLabelForCommand(keybindings, "composer.voiceConversation")}
+            onToggle={voiceConversation.toggle}
+          />
+        ) : null}
         <ComposerSpeechNotice
           state={speechInput.state}
           download={speechDownload}
@@ -2883,6 +2899,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
     onTypingGuardSend();
+    voiceConversation.messageSent();
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
     }

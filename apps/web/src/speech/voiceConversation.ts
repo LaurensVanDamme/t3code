@@ -1,0 +1,36 @@
+import { useSyncExternalStore } from "react";
+
+// The thread whose voice conversation is on. One at a time: there is one microphone.
+let activeThreadKey: string | null = null;
+const listeners = new Set<() => void>();
+
+const setActive = (threadKey: string | null) => {
+  if (activeThreadKey === threadKey) return;
+  activeThreadKey = threadKey;
+  for (const listener of listeners) listener();
+};
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+export function useVoiceConversationOn(threadKey: string | null): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => threadKey !== null && activeThreadKey === threadKey,
+    () => false,
+  );
+}
+
+/** Turns voice conversation on for `threadKey`, ending it in any other thread, or off. */
+export function toggleVoiceConversation(threadKey: string): void {
+  setActive(activeThreadKey === threadKey ? null : threadKey);
+}
+
+/** Ends voice conversation in `threadKey`; another thread's stays on. */
+export function endVoiceConversation(threadKey: string): void {
+  if (activeThreadKey === threadKey) setActive(null);
+}

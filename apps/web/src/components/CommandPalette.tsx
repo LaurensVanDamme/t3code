@@ -64,6 +64,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AppWindowIcon,
   ArrowLeftIcon,
+  AudioLinesIcon,
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
@@ -90,6 +91,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { toggleVoiceConversation, useVoiceConversationOn } from "../speech/voiceConversation";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -924,6 +926,7 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
     : null;
+  const voiceConversationOn = useVoiceConversationOn(activeThreadKey);
   const previewPanelThreadRef = activeThread
     ? scopeThreadRef(activeThread.environmentId, activeThread.id)
     : activeDraftThread
@@ -1685,6 +1688,20 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "chat.find",
       run: async () => {
         openThreadFind(activeThreadKey);
+      },
+    });
+  }
+
+  if (activeThreadKey !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "voice-conversation",
+      title: voiceConversationOn ? gt`End voice conversation` : gt`Start voice conversation`,
+      searchTerms: ["voice", "talk", "speak", "conversation", "hands-free", "read aloud"],
+      icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "composer.voiceConversation",
+      run: async () => {
+        toggleVoiceConversation(activeThreadKey);
       },
     });
   }

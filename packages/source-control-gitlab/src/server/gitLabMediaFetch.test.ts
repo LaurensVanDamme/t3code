@@ -31,7 +31,8 @@ function fetchWith(
               "gitlab.example.com\n  ✓ Logged in to gitlab.example.com as user\n",
             );
           if (command === "config" && key === "is_oauth2") lookups++;
-          if (command !== "config" || key !== "token" || token === null)
+          const forHost = input.args.at(-1) === "gitlab.example.com";
+          if (command !== "config" || key !== "token" || token === null || !forHost)
             return TestSourceControlHost.processOutput("");
           return TestSourceControlHost.processOutput(`${token}\n`);
         }),

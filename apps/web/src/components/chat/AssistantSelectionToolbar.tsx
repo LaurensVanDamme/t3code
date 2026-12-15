@@ -24,7 +24,7 @@ import {
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
 import { HTML_RENDER_SELECTION_EVENT } from "../files/BrowserDocumentFrame";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
@@ -66,7 +66,7 @@ export function AssistantSelectionToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const frameSelectionRef = useRef<{
-    frame: HTMLIFrameElement;
+    frame: Element;
     selection: HtmlRenderSelection;
   } | null>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -271,7 +271,8 @@ export function AssistantSelectionToolbar({
     actionsRef.current = actions;
     const onFrameSelection = (event: Event) => {
       const frame = event.target;
-      if (!(frame instanceof HTMLIFrameElement)) return;
+      // A thread pop-out's frame belongs to the pop-out's window, so `instanceof` would miss it.
+      if (!isElementOfAnyWindow(frame) || frame.localName !== "iframe") return;
       const reported = (event as CustomEvent<HtmlRenderSelection | null>).detail;
       if (reported) {
         frameSelectionRef.current = { frame, selection: reported };

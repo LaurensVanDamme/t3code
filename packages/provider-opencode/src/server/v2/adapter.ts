@@ -3692,6 +3692,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }
         return;
       }
+      if (event.type === "agent.updated" || event.type === "config.updated") {
+        // A live config reload may change native permissions; re-read them on next use.
+        const target = event.location?.directory;
+        for (const directory of agentRules.keys()) {
+          if (target !== undefined && directoryKey(directory) !== directoryKey(target)) continue;
+          staleAgentRules.add(directory);
+          agentRules.delete(directory);
+        }
+        return;
+      }
       if (event.type === "shell.created") {
         const sessionId = stringField(event.data.info.metadata, "sessionID");
         if (sessionId !== undefined && ownerOf(sessionId) !== undefined) {

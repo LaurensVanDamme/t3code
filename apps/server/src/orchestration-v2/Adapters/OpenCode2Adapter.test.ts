@@ -2320,6 +2320,38 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect("reads native rules again after OpenCode reloads its agents", () =>
+    Effect.gen(function* () {
+      const { thread } = yield* openResumed([
+        ...promptSeq(),
+        {
+          type: "emit_inbound",
+          frame: {
+            type: "sdk.event",
+            event: { id: "evt_agentupdated", created: 1, type: "agent.updated", data: {} },
+          },
+        },
+        execOk(),
+        ...dirModels(WORK),
+        ...req("agent.list", "<any>", {
+          ...agentList,
+          data: agentList.data.map((agent) => ({
+            ...agent,
+            permissions: [...agent.permissions, rule("shell", "*", "deny")],
+          })),
+        }),
+        ...req("session.update", {
+          sessionID: SESSION,
+          permissions: [t3Rules[0], rule("shell", "*", "deny"), ...mcpRules],
+        }),
+        ...promptSeq(),
+        execOk(),
+      ]);
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+    }),
+  );
+
   it.effect.each([200, 503] as const)(
     "finishes a workspace command with no execution after HTTP %s status check",
     (status) =>

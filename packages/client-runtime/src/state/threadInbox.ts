@@ -14,17 +14,34 @@ type WorkingThreadInput = Pick<
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
+  | "hasWorkingSideChat"
+  | "pendingGuestMessageCount"
   | "interactionMode"
   | "latestRun"
   | "runtime"
   | "remoteWorking"
 >;
 
+// A stopped thread that needs its owner stays out of Working even while its side chat runs.
+function heldBySideChat(thread: WorkingThreadInput): boolean {
+  return (
+    thread.hasWorkingSideChat === true &&
+    thread.runtime?.status !== "failed" &&
+    (thread.pendingGuestMessageCount ?? 0) === 0
+  );
+}
+
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
   if (thread.pendingSubagentRequest != null) return false;
   if (thread.remoteWorking) return true;
-  if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
+  if (
+    !threadRuntimeIsActive(thread.runtime) &&
+    thread.runtime?.status !== "idle" &&
+    !heldBySideChat(thread)
+  ) {
+    return false;
+  }
   const run = thread.latestRun;
   const runSettled =
     run !== null &&

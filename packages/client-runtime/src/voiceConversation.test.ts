@@ -181,3 +181,55 @@ it("listens after a turn, gives up on silence, sends after a pause and follows u
     vi.useRealTimers();
   }
 });
+
+it("stops speaking when the user talks over it and reads only what streams after", async () => {
+  const started = deferred<void>();
+  const stop = vi.fn();
+  const prepare = vi.fn(async (): Promise<SpeechPlayback> => ({
+    play: async () => started.resolve(),
+    pause: () => {},
+    stop,
+    finished: new Promise<void>(() => {}),
+  }));
+  const cue = vi.fn();
+  const capture = { start: vi.fn(), cancel: vi.fn(), finish: vi.fn() };
+  const conversation = createVoiceConversation({
+    prepare,
+    cue,
+    capture,
+    canListen: () => true,
+    timings: () => VOICE_CONVERSATION_TIMINGS,
+    onSpeakingStart: () => {},
+    onError: () => {},
+  });
+  const levels = (level: number, count: number) => {
+    for (let index = 0; index < count; index++) conversation.level(level);
+  };
+  const phase = () => conversation.getSnapshot().phase;
+
+  conversation.start([{ id: "reply", text: "One. Two. Thr", done: false }], true);
+  await started.promise;
+  // Lets the conversation see the segment playing.
+  await Promise.resolve();
+  conversation.update([{ id: "reply", text: "One. Two. Three. Four.\n\n", done: false }]);
+  expect(prepare).toHaveBeenLastCalledWith("Three.", expect.any(AbortSignal));
+
+  // The start of each segment's output is ignored.
+  levels(0.5, 10);
+  expect(phase()).toBe("speaking");
+  expect(stop).not.toHaveBeenCalled();
+  levels(0.5, 1);
+  expect(phase()).toBe("capturing");
+  expect(stop).toHaveBeenCalled();
+  expect(capture.start).toHaveBeenCalledTimes(1);
+  expect(cue).not.toHaveBeenCalled();
+
+  conversation.update([{ id: "reply", text: "One. Two. Three. Four.\n\nFive. Six", done: false }]);
+  levels(0.01, VOICE_CONVERSATION_TIMINGS.silenceMs / 50);
+  expect(capture.finish).toHaveBeenCalledTimes(1);
+  expect(prepare).toHaveBeenCalledTimes(2);
+  conversation.captureSettled("sent");
+  expect(prepare).toHaveBeenCalledTimes(3);
+  expect(prepare).toHaveBeenLastCalledWith("Five.", expect.any(AbortSignal));
+  conversation.dispose();
+});

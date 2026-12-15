@@ -23,6 +23,12 @@ const SPEECH_LEVEL = 0.12;
 const SPEECH_WINDOW = 6;
 const SPEECH_LOUD_LEVELS = 4;
 const LEVEL_INTERVAL_MS = 50;
+// Talking over speech needs louder, longer speech than listening does, so the speakers' echo left
+// after cancellation cannot interrupt it, and waits out the start of each segment's output.
+const BARGE_IN_LEVEL = 0.25;
+const BARGE_IN_WINDOW = 8;
+const BARGE_IN_LOUD_LEVELS = 6;
+const BARGE_IN_GRACE_MS = 250;
 
 type VoiceConversationSnapshot = { readonly phase: VoiceConversationPhase };
 
@@ -69,9 +75,9 @@ export function takeSpokenText(
 
 /**
  * A voice conversation in one thread. Reads replies aloud sentence by sentence as they stream,
- * through `prepare`, with at most one segment prepared ahead of the one playing. Once a turn has
- * ended and everything is spoken, it listens through `capture`, finishes the capture after a pause
- * in speech, and listens a little longer after each send for a follow-up.
+ * through `prepare`, one segment prepared ahead. Once a turn has ended and everything is spoken, it
+ * listens through `capture`, sends after a pause in speech and listens again for a follow-up.
+ * Talking over speech stops it and captures what the user says instead.
  */
 export function createVoiceConversation(deps: {
   readonly prepare: (text: string, signal: AbortSignal) => Promise<SpeechPlayback>;
@@ -104,6 +110,8 @@ export function createVoiceConversation(deps: {
   };
   // Infinity once a reply is spoken through or skipped.
   const consumed = new Map<string, number>();
+  // Each reply's length so far, Infinity once it is done.
+  const knownLength = new Map<string, number>();
   // How much of each reply the boundary precheck has looked at.
   const seenLength = new Map<string, number>();
   let started = false;
@@ -116,6 +124,8 @@ export function createVoiceConversation(deps: {
   let next: Promise<SpeechPlayback> | null = null;
   // One per uninterrupted speaking run, so an environment's catalog is fetched once per run.
   let owner: AbortController | null = null;
+  // Levels to ignore while the segment that just started playing gets going.
+  let graceLevels = 0;
 
   const clearTimer = () => {
     if (timer !== null) clearTimeout(timer);
@@ -138,7 +148,13 @@ export function createVoiceConversation(deps: {
     return prepared;
   };
 
-  const halt = () => {
+  /** Marks the replies so far as spoken: all of each (`rest`), or only the text streamed so far. */
+  const skipReplies = (rest: boolean) => {
+    for (const [id, length] of knownLength)
+      consumed.set(id, Math.max(consumed.get(id) ?? 0, rest ? Infinity : length));
+  };
+
+  const halt = (phase: "waiting" | "capturing" = "waiting") => {
     clearTimer();
     owner?.abort();
     owner = null;
@@ -150,7 +166,13 @@ export function createVoiceConversation(deps: {
     );
     next = null;
     pending = "";
-    publish("waiting");
+    publish(phase);
+  };
+
+  const bargeIn = () => {
+    skipReplies(false);
+    halt("capturing");
+    deps.capture.start();
   };
 
   /** Opens a capture window of `ms`; `onTimeout` runs when nobody spoke in it. */
@@ -187,6 +209,7 @@ export function createVoiceConversation(deps: {
         playback = current;
         await current.play();
         if (owner !== run) return;
+        graceLevels = BARGE_IN_GRACE_MS / LEVEL_INTERVAL_MS;
         if (pending && !next) next = take(run.signal);
         await current.finished;
         if (owner !== run) return;
@@ -233,6 +256,7 @@ export function createVoiceConversation(deps: {
     for (const [index, reply] of latest.entries()) {
       const spoken = consumed.get(reply.id) ?? (index < lastKnown ? Infinity : 0);
       consumed.set(reply.id, spoken);
+      knownLength.set(reply.id, reply.done ? Infinity : reply.text.length);
       if (spoken === Infinity) continue;
       const seen = seenLength.get(reply.id) ?? 0;
       const trailing = TRAILING_BOUNDARY.exec(reply.text)?.[0].length ?? 0;
@@ -275,6 +299,18 @@ export function createVoiceConversation(deps: {
     },
     /** A microphone level, about 20 a second, on the worklet's scale (smoothed RMS×4, 0..1). */
     level(level: number) {
+      if (snapshot.phase === "speaking") {
+        if (!playback) return;
+        if (graceLevels > 0) {
+          graceLevels--;
+          return;
+        }
+        recentLevels.push(level >= BARGE_IN_LEVEL);
+        if (recentLevels.length > BARGE_IN_WINDOW) recentLevels.shift();
+        if (recentLevels.filter(Boolean).length < BARGE_IN_LOUD_LEVELS || !deps.canListen()) return;
+        bargeIn();
+        return;
+      }
       const loud = level >= SPEECH_LEVEL;
       if (snapshot.phase === "capturing") {
         quietLevels = loud ? 0 : quietLevels + 1;
@@ -323,7 +359,7 @@ export function createVoiceConversation(deps: {
       // A capture under way is the composer's to finish: the user pressed Send.
       halt();
       replyEnded = false;
-      for (const id of consumed.keys()) consumed.set(id, Infinity);
+      skipReplies(true);
     },
     /** Stops everything; `start` begins again. */
     dispose() {
@@ -333,6 +369,7 @@ export function createVoiceConversation(deps: {
       busy = false;
       replyEnded = false;
       consumed.clear();
+      knownLength.clear();
       seenLength.clear();
     },
   };

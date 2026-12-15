@@ -2076,11 +2076,12 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
-  it.effect.each(["full-access", "approval-required"] as const)(
+  it.effect.each(["full-access", "auto", "approval-required"] as const)(
     "handles unreadable native permissions in %s",
     (runtimeMode) =>
       Effect.gen(function* () {
-        // Full access would drop the native denies; Supervised only misses native path allows.
+        // Full access and Auto would drop the native denies; Supervised only misses native path allows.
+        const replays = runtimeMode !== "approval-required";
         const permissions = [...supervisedRules.slice(0, 3), ...mcpRules];
         const h = yield* openHarness([
           ...opening,
@@ -2088,7 +2089,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             status: 500,
             body: { _tag: "UnknownError", message: "Cannot load permissions" },
           }),
-          ...(runtimeMode === "full-access"
+          ...(replays
             ? []
             : reqData(
                 "session.create",
@@ -2101,9 +2102,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
               )),
         ]);
         const result = yield* h
-          .ensureThread({ runtimePolicy: policy(runtimeMode) })
+          .ensureThread({ runtimePolicy: { ...policy(), runtimeMode } })
           .pipe(Effect.result);
-        assert.equal(result._tag, runtimeMode === "full-access" ? "Failure" : "Success");
+        assert.equal(result._tag, replays ? "Failure" : "Success");
       }),
   );
 

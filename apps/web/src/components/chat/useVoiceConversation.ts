@@ -25,6 +25,7 @@ import { createSpeechPlayback, readAloudController } from "~/speech/readAloud";
 import { playVoiceCue } from "~/speech/voiceCue";
 import {
   endVoiceConversation,
+  markVoiceConversationAvailable,
   toggleVoiceConversation,
   useVoiceConversationOn,
 } from "~/speech/voiceConversation";
@@ -117,6 +118,8 @@ export function useVoiceConversation(input: {
   threadRef: ScopedThreadRef;
   threadKey: string;
   enabled: boolean;
+  /** The composer can run the conversation: it has a read-aloud voice and dictation. */
+  available: boolean;
   /** The thread is running a turn. */
   busy: boolean;
   speech: {
@@ -135,7 +138,7 @@ export function useVoiceConversation(input: {
   const hiddenThread = use(HiddenThreadContext);
   const backgroundThread = use(BackgroundThreadContext);
   const view = useOwnerWindow();
-  const { threadRef, threadKey, enabled, speech } = input;
+  const { threadRef, threadKey, enabled, available, speech } = input;
   const on = useVoiceConversationOn(threadKey) && enabled;
   const fail = useStableCallback((error: unknown) => {
     // A failed capture leaves its error in the composer.
@@ -272,6 +275,12 @@ export function useVoiceConversation(input: {
     if (on) capture.observe(speechPhase, speechErrorCode, conversation);
   }, [capture, conversation, on, speechErrorCode, speechPhase]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the command palette that this thread's composer can run a conversation
+  useEffect(() => {
+    if (hiddenThread || !available) return;
+    return markVoiceConversationAvailable(threadKey);
+  }, [available, hiddenThread, threadKey]);
+
   const toggleShortcut = useStableCallback((event: KeyboardEvent) => {
     event.preventDefault();
     if (!event.repeat) toggleVoiceConversation(threadKey);
@@ -301,6 +310,8 @@ export function useVoiceConversation(input: {
 
   return {
     on,
+    /** Where the conversation is, for its button to show; it changes outside React. */
+    phaseStore: conversation,
     toggle: () => toggleVoiceConversation(threadKey),
     messageSent: () => conversation.messageSent(),
     typed: () => conversation.typed(),

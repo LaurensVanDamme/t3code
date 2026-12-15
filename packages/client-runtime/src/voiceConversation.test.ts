@@ -82,7 +82,9 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
   });
   const finished = { id: "finished", text: "Already answered.", done: true };
   const reply = { id: "reply", text: "One. Two. Thr", done: false };
-  conversation.start([finished, reply], true);
+  // It can start before the thread's items have loaded.
+  conversation.start([], true);
+  conversation.update([finished, reply]);
   await started.promise;
   expect(prepare).toHaveBeenCalledWith("One. Two.", expect.any(AbortSignal));
 
@@ -103,6 +105,29 @@ it("reads only the reply streaming when it starts, and stops for good when a mes
     { id: "answer", text: "New answer.", done: true },
   ]);
   expect(prepare).toHaveBeenLastCalledWith("New answer.", expect.any(AbortSignal));
+});
+
+it("reads the first reply of a thread without replies when it arrives finished", () => {
+  const prepare = vi.fn(async (): Promise<SpeechPlayback> => ({
+    play: async () => {},
+    pause: () => {},
+    stop: () => {},
+    finished: new Promise<void>(() => {}),
+  }));
+  const conversation = createVoiceConversation({
+    prepare,
+    cue: () => {},
+    capture: { start: () => {}, cancel: () => {}, finish: () => {} },
+    canListen: () => true,
+    timings: () => VOICE_CONVERSATION_TIMINGS,
+    onSpeakingStart: () => {},
+    onError: () => {},
+  });
+  conversation.start([], false);
+  conversation.setBusy(true);
+  conversation.update([{ id: "answer", text: "Hello there.", done: true }]);
+  expect(prepare).toHaveBeenCalledWith("Hello there.", expect.any(AbortSignal));
+  conversation.dispose();
 });
 
 it("listens after a turn, gives up on silence, sends after a pause and follows up", () => {

@@ -2401,11 +2401,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) => void
   >(() => {});
   const voiceConversationEnabled = routeKind === "server" && activeThread !== undefined;
+  const voiceConversationAvailable =
+    voiceConversationEnabled &&
+    settings.readAloud.provider !== "off" &&
+    (speechInput.available || speechInput.busyElsewhere);
+  const threadBusy = phase === "running" || phase === "connecting";
   const voiceConversation = useVoiceConversation({
     threadRef: routeThreadRef,
     threadKey: scopedThreadKey(routeThreadRef),
     enabled: voiceConversationEnabled,
-    busy: phase === "running" || phase === "connecting",
+    available: voiceConversationAvailable,
+    busy: threadBusy,
     speech: speechInput,
     // Dictation is under way, so the send waits for its transcript. A steer starts a turn in an
     // idle thread, so every voice send steers.
@@ -2434,10 +2440,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (textChanged) voiceConversation.typed();
     onPromptChange(...args);
   });
-  const showVoiceConversation =
-    voiceConversationEnabled &&
-    settings.readAloud.provider !== "off" &&
-    (voiceConversation.on || speechInput.available || speechInput.busyElsewhere);
+  const showVoiceConversation = voiceConversationAvailable || voiceConversation.on;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
   // Voice conversation steers too, so the agent hears a follow-up while it works.
@@ -2493,6 +2496,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         {showVoiceConversation ? (
           <VoiceConversationButton
             on={voiceConversation.on}
+            busy={threadBusy}
+            phaseStore={voiceConversation.phaseStore}
             shortcutLabel={shortcutLabelForCommand(keybindings, "composer.voiceConversation")}
             onToggle={voiceConversation.toggle}
           />

@@ -91,7 +91,11 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
-import { toggleVoiceConversation, useVoiceConversationOn } from "../speech/voiceConversation";
+import {
+  toggleVoiceConversation,
+  useVoiceConversationAvailable,
+  useVoiceConversationOn,
+} from "../speech/voiceConversation";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -927,6 +931,7 @@ function OpenCommandPaletteDialog(props: {
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
     : null;
   const voiceConversationOn = useVoiceConversationOn(activeThreadKey);
+  const voiceConversationAvailable = useVoiceConversationAvailable(activeThreadKey);
   const previewPanelThreadRef = activeThread
     ? scopeThreadRef(activeThread.environmentId, activeThread.id)
     : activeDraftThread
@@ -1692,7 +1697,8 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThreadKey !== null) {
+  // Starting needs the thread's composer to run it; ending works whenever it is on.
+  if (activeThreadKey !== null && (voiceConversationOn || voiceConversationAvailable)) {
     actionItems.push({
       kind: "action",
       value: "voice-conversation",

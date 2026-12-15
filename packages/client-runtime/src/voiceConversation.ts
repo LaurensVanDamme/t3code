@@ -121,6 +121,8 @@ export function createVoiceConversation(deps: {
   // How much of each reply the boundary precheck has looked at.
   const seenLength = new Map<string, number>();
   let started = false;
+  // Until a reply is seen or a turn runs, finished replies may be the thread's history loading.
+  let historyLoading = false;
   let busy = false;
   // A turn ended and the conversation has not listened since.
   let replyEnded = false;
@@ -290,8 +292,10 @@ export function createVoiceConversation(deps: {
     if (!started) return;
     // Replies that show up before ones already known are older history loading, not new replies.
     const lastKnown = latest.findLastIndex((reply) => consumed.has(reply.id));
+    const loading = historyLoading && consumed.size === 0;
     for (const [index, reply] of latest.entries()) {
-      const spoken = consumed.get(reply.id) ?? (index < lastKnown ? Infinity : 0);
+      const history = index < lastKnown || (loading && reply.done);
+      const spoken = consumed.get(reply.id) ?? (history ? Infinity : 0);
       consumed.set(reply.id, spoken);
       knownLength.set(reply.id, reply.done ? Infinity : reply.text.length);
       if (spoken === Infinity) continue;
@@ -315,14 +319,15 @@ export function createVoiceConversation(deps: {
       };
     },
     /**
-     * Starts with the thread's replies: finished ones are not read, a streaming one is. In an idle
-     * thread it listens right away.
+     * Starts with the thread's replies: finished ones are not read, a streaming one is. The same
+     * holds for the first replies to arrive when the thread has not loaded yet. In an idle thread
+     * it listens right away.
      */
     start(latest: ReadonlyArray<VoiceReply>, threadBusy: boolean) {
       started = true;
+      historyLoading = true;
       busy = threadBusy;
       replyEnded = !threadBusy;
-      for (const reply of latest) if (reply.done) consumed.set(reply.id, Infinity);
       update(latest);
       maybeListen();
     },
@@ -330,6 +335,7 @@ export function createVoiceConversation(deps: {
     /** Whether the thread is running a turn; a turn that ends lets the conversation listen. */
     setBusy(threadBusy: boolean) {
       if (busy === threadBusy) return;
+      if (threadBusy) historyLoading = false;
       busy = threadBusy;
       replyEnded = !threadBusy;
       maybeListen();

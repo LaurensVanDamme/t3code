@@ -1,6 +1,7 @@
+import type { VoiceConversationPhase } from "@t3tools/client-runtime/voice-conversation";
 import { useGT } from "gt-react";
 import { AudioLinesIcon } from "lucide-react";
-import type { PointerEvent } from "react";
+import { type PointerEvent, useSyncExternalStore } from "react";
 
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -10,11 +11,26 @@ const keepFocus = (event: PointerEvent) => event.preventDefault();
 /** Turns voice conversation on or off for the composer's thread; sits beside the mic. */
 export function VoiceConversationButton(props: {
   on: boolean;
+  /** The thread is running a turn. */
+  busy: boolean;
+  phaseStore: {
+    subscribe(listener: () => void): () => void;
+    getSnapshot(): { readonly phase: VoiceConversationPhase };
+  };
   shortcutLabel: string | null;
   onToggle(): void;
 }) {
   const gt = useGT();
-  const label = props.on ? gt`End voice conversation` : gt`Start voice conversation`;
+  const { phase } = useSyncExternalStore(props.phaseStore.subscribe, props.phaseStore.getSnapshot);
+  let label = gt`Start voice conversation`;
+  if (props.on) {
+    if (phase === "speaking") label = gt`Speaking. End voice conversation`;
+    else if (phase === "listening" || phase === "capturing" || phase === "following-up")
+      label = gt`Listening. End voice conversation`;
+    else if (phase === "sending" || props.busy)
+      label = gt`Waiting for the agent. End voice conversation`;
+    else label = gt`End voice conversation`;
+  }
   return (
     <SharedTooltipTrigger
       render={

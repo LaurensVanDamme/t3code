@@ -1,4 +1,5 @@
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
+import { VoiceConversationSettingsSection } from "./VoiceConversationSettingsSection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -2055,6 +2056,7 @@ export function VoiceSettingsPanel() {
         </AdvancedSettings>
       </SettingsSection>
       <ReadAloudSettingsSection />
+      <VoiceConversationSettingsSection />
     </SettingsPageContainer>
   );
 }

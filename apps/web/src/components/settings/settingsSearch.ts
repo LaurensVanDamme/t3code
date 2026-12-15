@@ -702,6 +702,18 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "voice-conversation-listen",
+    title: msg("Listen after a reply"),
+    to: "/settings/voice",
+    searchTerms: [msg("voice conversation talk hands-free listen silence pause timeout")],
+  },
+  {
+    id: "voice-conversation-pause",
+    title: msg("Pause before sending"),
+    to: "/settings/voice",
+    searchTerms: [msg("voice conversation talk hands-free listen silence pause timeout")],
+  },
+  {
     id: "voice-microphone",
     title: msg("Microphone"),
     to: "/settings/voice",

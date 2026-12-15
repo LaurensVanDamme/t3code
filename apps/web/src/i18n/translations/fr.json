@@ -20909,6 +20909,14 @@
   "d0c48c036ea14b08": [["name"], " · Désactivé"],
   "c792e744936dbe1b": "Ajouter une source HTTP",
   "4032a03ee5301037": "La connexion enregistrée et ses identifiants sont supprimés de cet environnement.",
+  "583d34a3ea841560": [
+    ["count", "plural", { "one": [["seconds"], " seconde"], "other": [["seconds"], " secondes"] }]
+  ],
+  "102a690799cf0d47": "Conversation vocale",
+  "e7b2087f5af8b3f0": "Combien de temps il attend que vous commenciez à parler après une réponse.",
+  "2a2b6517de6e3545": "Écouter après une réponse",
+  "8991958b2ef6e9ec": "Combien de temps vous pouvez faire une pause avant que ce que vous avez dit soit envoyé.",
+  "34df24a38eed0463": "Pause avant l’envoi",
   "d4d5c3f7ad6081dc": "Auto",
   "48127190ce8060ad": "Appuyer pour basculer, maintenir pour parler",
   "cd68c58680f1bf16": "Maintenir",
@@ -23394,6 +23402,7 @@
   "466fedece1f482ae": "Modèle",
   "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
   "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
+  "d953a3dc8f73ae0e": "voice conversation conversation vocale parler mains libres écouter silence pause délai",
   "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
   "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
   "a00650204a67f954": "Seule une adresse trouvée par T3 Connect peut être associée directement.",

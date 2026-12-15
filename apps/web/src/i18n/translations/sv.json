@@ -20694,6 +20694,14 @@
   "d0c48c036ea14b08": [["name"], " · Inaktiverad"],
   "c792e744936dbe1b": "Lägg till HTTP-källa",
   "4032a03ee5301037": "Den sparade anslutningen och dess autentiseringsuppgifter tas bort från den här miljön.",
+  "583d34a3ea841560": [
+    ["count", "plural", { "one": [["seconds"], " sekund"], "other": [["seconds"], " sekunder"] }]
+  ],
+  "102a690799cf0d47": "Röstsamtal",
+  "e7b2087f5af8b3f0": "Hur länge den väntar på att du börjar prata efter ett svar.",
+  "2a2b6517de6e3545": "Lyssna efter ett svar",
+  "8991958b2ef6e9ec": "Hur länge du kan pausa innan det du sa skickas.",
+  "34df24a38eed0463": "Paus före skickande",
   "d4d5c3f7ad6081dc": "Auto",
   "48127190ce8060ad": "Tryck för att växla, håll ned för att prata",
   "cd68c58680f1bf16": "Håll ned",
@@ -23127,6 +23135,7 @@
   "466fedece1f482ae": "Modell",
   "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
   "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
+  "d953a3dc8f73ae0e": "voice conversation röstsamtal prata handsfree lyssna tystnad paus tidsgräns",
   "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
   "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
   "a00650204a67f954": "Bara en adress som T3 Connect hittat kan parkopplas direkt.",

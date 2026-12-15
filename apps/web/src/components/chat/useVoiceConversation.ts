@@ -182,7 +182,14 @@ export function useVoiceConversation(input: {
       cue: playVoiceCue,
       capture,
       canListen,
-      timings: () => VOICE_CONVERSATION_TIMINGS,
+      timings: () => {
+        const { listenSeconds, pauseSeconds } = getClientSettings().voiceConversation;
+        return {
+          listenMs: listenSeconds * 1000,
+          silenceMs: pauseSeconds * 1000,
+          followUpMs: VOICE_CONVERSATION_TIMINGS.followUpMs,
+        };
+      },
       onSpeakingStart: () => readAloudController.stop(),
       onError: (error) => fail(error),
     });

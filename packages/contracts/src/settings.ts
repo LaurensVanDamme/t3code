@@ -432,6 +432,19 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
+export const VoiceConversationSettings = Schema.Struct({
+  listenSeconds: Schema.Number.check(Schema.isBetween({ minimum: 2, maximum: 15 })),
+  pauseSeconds: Schema.Number.check(Schema.isBetween({ minimum: 0.4, maximum: 2 })),
+});
+export type VoiceConversationSettings = typeof VoiceConversationSettings.Type;
+const DEFAULT_VOICE_CONVERSATION_SETTINGS: VoiceConversationSettings = {
+  listenSeconds: 5,
+  pauseSeconds: 0.8,
+};
+/** The choices clients offer, within the settings' ranges. */
+export const VOICE_CONVERSATION_LISTEN_SECONDS = [3, 5, 8, 10] as const;
+export const VOICE_CONVERSATION_PAUSE_SECONDS = [0.5, 0.8, 1.2, 1.6] as const;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -629,6 +642,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   readAloud: ReadAloudPreference,
+  voiceConversation: VoiceConversationSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_CONVERSATION_SETTINGS)),
+  ),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),

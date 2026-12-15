@@ -71,36 +71,34 @@ export const make = Effect.gen(function* () {
 
   const storedToken = (host: string) => glab(["config", "get", "token", "--host", host]);
 
+  const lastHostTable = yield* Ref.make<ReadonlyArray<GitLabAuthStatusHost>>([]);
+  const authStatus = (args: ReadonlyArray<string>) =>
+    // `auth status` exits non-zero when any host fails its check.
+    run(args, { timeoutMs: 30_000, allowNonZeroExit: true }).pipe(
+      Effect.map((output) => parseGitLabAuthStatusHosts(`${output.stdout}\n${output.stderr}`)),
+      Effect.option,
+    );
   /**
    * The hosts glab has config for, as candidates only: `auth status` also prints what each host's
-   * server answered, which can forge lines. Anyone can write a URL on any host into a merge
-   * request, so a host missing here spawns nothing and gets no token.
+   * server answered, which can forge lines. A host missing here spawns nothing and gets no token.
+   * One host out of reach (VPN off) times `auth status` out; then this is None and the list stays.
    */
   const readHostTable = Effect.fn("GitLabCredentials.readHostTable")(function* () {
-    let answered = true;
     // glab 1.79+ lists every host only with `--all`; older glab rejects the flag.
-    for (const args of [
-      ["auth", "status", "--all"],
-      ["auth", "status"],
-    ]) {
-      // `auth status` exits non-zero when any host fails its check.
-      const output = yield* run(args, { timeoutMs: 30_000, allowNonZeroExit: true }).pipe(
-        Effect.option,
-      );
-      if (Option.isNone(output)) {
-        answered = false;
-        continue;
-      }
-      const hosts = parseGitLabAuthStatusHosts(`${output.value.stdout}\n${output.value.stderr}`);
-      if (hosts.length > 0) return Option.some(hosts);
-    }
-    return answered ? Option.some([]) : Option.none();
+    const all = yield* authStatus(["auth", "status", "--all"]);
+    if (Option.isSome(all) && all.value.length > 0) return all;
+    const current = yield* authStatus(["auth", "status"]);
+    if (Option.isSome(all) || Option.isNone(current)) return current;
+    // Without `--all`, glab 1.79+ lists only its current host, so that adds to the last list.
+    yield* Ref.update(lastHostTable, (last) => [
+      ...current.value,
+      ...last.filter((known) => !current.value.some((entry) => entry.host === known.host)),
+    ]);
+    return Option.none();
   });
-  const lastHostTable = yield* Ref.make<ReadonlyArray<GitLabAuthStatusHost>>([]);
   const hostTable = yield* Cache.makeWith((_: "hosts") => readHostTable(), {
     capacity: 1,
-    // `auth status` calls every host's API, so one out of reach (VPN off) times it out. That read
-    // keeps the last table and waits as long as a good one before the next try.
+    // A read without a full answer waits as long as a good one before the next try.
     timeToLive: (exit) =>
       Exit.isSuccess(exit) && Option.isSome(exit.value) && exit.value.value.length === 0
         ? MISSING_TTL

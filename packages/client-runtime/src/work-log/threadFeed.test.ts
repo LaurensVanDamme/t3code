@@ -149,6 +149,20 @@ it("keeps historical plan detail accessible from its paged turn item", () => {
   expect(messageFoldRunId(entries, item.id, presented)).toBe(runId);
 });
 
+it("finds a cited HTML render by its turn item id", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("render-1", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "html_render",
+    status: "completed",
+    input: {},
+    output: { htmlRender: { attachmentId: "page.html", title: "Page", height: 200 } },
+  };
+  const feed = buildThreadFeed([projected(item, 0)]);
+  expect(feed.map((entry) => entry.type)).toEqual(["html-render"]);
+  expect(feed.findIndex((entry) => threadFeedEntryMatchesSource(entry, item.id))).toBe(0);
+});
+
 it("shows a compact command as one mobile divider before, during, and after compaction", () => {
   const startedAt = "2026-06-20T00:00:01.000Z";
   const prompt = projected({ ...userMessage(), text: "/compact", idleCompaction: "onReturn" }, 0);

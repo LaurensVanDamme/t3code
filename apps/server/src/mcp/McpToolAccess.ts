@@ -506,7 +506,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
           ...claimless,
           environmentId,
         });
-        return forwarded === undefined ? result : yield* forwarded(params, target, result);
+        return forwarded === undefined ? result : yield* forwarded(claimless, target, result);
       });
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.

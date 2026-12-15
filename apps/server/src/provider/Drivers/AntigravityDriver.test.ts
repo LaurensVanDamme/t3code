@@ -1210,6 +1210,28 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
+    "keeps the starting model's thinking level after the catalog walk switches back to it",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          environment: [
+            { name: "T3_ACP_ANTIGRAVITY_THOUGHT_LEVEL", value: "1" },
+            { name: "T3_ACP_INITIAL_THOUGHT_LEVEL", value: "xhigh" },
+          ],
+        });
+        yield* h.refresh();
+        const levels = (yield* h.instance.snapshot.getSnapshot).models.map((model) => {
+          const option = model.capabilities?.optionDescriptors?.[0];
+          return [model.slug, option?.type === "select" ? option.currentValue : undefined];
+        });
+        expect(levels).toEqual([
+          ["gemini-test-low", "xhigh"],
+          ["gemini-test-high", "medium"],
+        ]);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
     "keeps catalog default thinking levels when a chat session selects another level",
     () =>
       Effect.gen(function* () {

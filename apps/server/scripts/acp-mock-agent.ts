@@ -144,7 +144,8 @@ let currentModeId = antigravityProfile
     ? copilotModeId("agent")
     : "ask";
 let currentModelId = antigravityProfile ? "gemini-test-low" : "default";
-let currentAntigravityThoughtLevel = "high";
+// agy starts a session at its own level, which a bare model switch does not restore.
+let currentAntigravityThoughtLevel = process.env.T3_ACP_INITIAL_THOUGHT_LEVEL ?? "high";
 let parameterizedModelPicker = false;
 let currentReasoning = "medium";
 let currentContext = "272k";

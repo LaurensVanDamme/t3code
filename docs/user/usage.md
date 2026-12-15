@@ -40,11 +40,9 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
   - **Grok Build**: Reports monthly Auto + API quotas via `CURSOR_AUTH_TOKEN` or default-endpoint sign-in/`CURSOR_API_KEY`.
   - **Antigravity**: Google sign-ins report the Gemini and Claude/GPT 5-hour and weekly limits through `agy usage`, which needs Antigravity 1.5.22 or newer. The same Google account is not matched across environments, so it can appear once per environment.
   - **Muse Code**: Reports session/weekly limits after running in a thread (not persisted across restarts).
+  - **Claude**: Accounts signed in with `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`) show their limits after their first turn and keep the last reading between turns (not persisted across restarts).
   - Pure API-key accounts generally do not report subscription limits.
 - **Mobile widget**: Add the **Subscription usage** widget on iOS or Android to monitor Codex and Claude quotas from your home screen.
-
-Claude accounts signed in with a `claude setup-token` token (`CLAUDE_CODE_OAUTH_TOKEN`) show their
-limits after their first turn, and keep the last reading between turns.
 
 ## Connect a CLIProxyAPI hub
 

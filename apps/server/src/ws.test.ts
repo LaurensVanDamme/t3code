@@ -97,7 +97,8 @@ import {
 } from "../../../packages/client-runtime/src/state/shellReducer.ts";
 import * as Statement from "effect/sql/Statement";
 
-import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
+import { layerTestAnalytics, makeTestAnalytics } from "../testkit/AnalyticsFixtures.ts";
+import { AnalyticsService } from "./telemetry/AnalyticsService.ts";
 import {
   applyThreadStreamItem,
   initialThreadStreamState,
@@ -494,8 +495,9 @@ const makeLayerConfigSources = () => {
 
 const layerConfigSources = makeLayerConfigSources();
 
-const layerServerConfigRpcServices = (id: string) =>
+const layerServerConfigRpcServices = (id: string, analytics = makeTestAnalytics()) =>
   Layer.mergeAll(
+    Layer.succeed(AnalyticsService, analytics),
     Layer.succeed(
       ServerEnvironment.ServerEnvironment,
       ServerEnvironment.ServerEnvironment.of({
@@ -1681,14 +1683,7 @@ it.live.each([
         markDisconnected: () => Effect.void,
         awaitInvalidation: () => Effect.never,
       }),
-      Layer.succeed(
-        AnalyticsService.AnalyticsService,
-        AnalyticsService.AnalyticsService.of({
-          record: () => Effect.succeed(false),
-          flush: Effect.void,
-          recordOwners: () => Effect.void,
-        }),
-      ),
+      layerTestAnalytics,
     ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
     const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));
     const context = yield* Layer.build(
@@ -2024,8 +2019,12 @@ it.effect(
         { kind: "tailnet" as const, httpBaseUrl: "https://test.ts.net/" },
       ];
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+      const off = { configuredTier: "off", effectiveTier: "off" } as const;
       const configRpcServices = Layer.mergeAll(
-        layerServerConfigRpcServices("config-delta-test"),
+        layerServerConfigRpcServices("config-delta-test", {
+          ...makeTestAnalytics(),
+          statusChanges: Stream.make(off),
+        }),
         overrideService(ExternalLauncher.ExternalLauncher, {
           resolveAvailableEditors: () =>
             Deferred.await(finishEditors).pipe(Effect.as(["file-manager"] as const)),
@@ -2089,6 +2088,11 @@ it.effect(
       const snapshotBytes = JSON.stringify(snapshot).length;
       yield* acknowledge;
 
+      const change = yield* Queue.take(responses);
+      if (change.type !== "settingsUpdated") return yield* Effect.die("Expected a settings update");
+      assert.deepEqual(change.payload.telemetry, off);
+      yield* acknowledge;
+
       yield* Deferred.succeed(finishRemote, undefined);
       const remoteEvent = yield* Queue.take(responses);
       assert.deepEqual(remoteEvent, {
@@ -2127,6 +2131,8 @@ it.effect(
       const recovered = yield* Queue.take(responses);
       if (recovered.type !== "snapshot") return yield* Effect.die("Expected a config snapshot");
       assert.equal(recovered.config.scratchWorkspaceRoot, "/t3/scratch");
+      assert.deepEqual(recovered.config.observability.telemetry, off);
+      assert.isFalse(recovered.config.observability.relayTracingAllowed);
       yield* acknowledge;
 
       yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });

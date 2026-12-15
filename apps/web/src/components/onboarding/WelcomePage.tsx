@@ -50,6 +50,8 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { telemetryFleet } from "~/lib/telemetryFleet";
+import { TelemetryChangeDialog, useLocalTelemetryTier } from "../settings/TelemetrySettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
@@ -443,21 +445,55 @@ function WelcomeHeadline({
 function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const messages = useMessages();
   const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
+  const tier = useLocalTelemetryTier();
+  const [confirmingOff, setConfirmingOff] = useState(false);
+  const [failed, setFailed] = useState<ReadonlyArray<string>>([]);
+  const gt = useGT();
+  // This device can be off while a host it reaches still sends.
+  useAtomValue(telemetryFleet.hostsAtom);
+  const nothingToTurnOff = tier === "off" && telemetryFleet.changeStep("off") === "none";
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
-      {telemetryOff === undefined ? (
-        <T>
-          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the{" "}
-          <a
-            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-            href={PRIVACY_POLICY_URL}
-            target="_blank"
-            rel="noreferrer noopener"
+      {telemetryOff === undefined && nothingToTurnOff ? (
+        <T>Telemetry is off on this device. Check each computer’s level in Settings.</T>
+      ) : telemetryOff === undefined ? (
+        <>
+          <T>
+            By default, T3 Code sends usage events with hashed IDs and connection diagnostics. See
+            the{" "}
+            <a
+              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+              href={PRIVACY_POLICY_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              privacy policy
+            </a>
+            .
+          </T>{" "}
+          <button
+            type="button"
+            className="cursor-pointer underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+            onClick={() => setConfirmingOff(true)}
           >
-            privacy policy
-          </a>
-          .
-        </T>
+            <T>Turn off</T>
+          </button>
+          {failed.length > 0 ? (
+            <span role="alert" className="text-destructive">
+              {" "}
+              {gt`Not changed: ${{ names: failed.join(", ") }}.`}
+            </span>
+          ) : null}
+          {confirmingOff ? (
+            <TelemetryChangeDialog
+              tier="off"
+              onClose={(names) => {
+                setConfirmingOff(false);
+                setFailed(names);
+              }}
+            />
+          ) : null}
+        </>
       ) : (
         <>
           {telemetryOff}{" "}

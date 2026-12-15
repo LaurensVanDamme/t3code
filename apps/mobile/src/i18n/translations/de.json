@@ -2166,13 +2166,6 @@
   "f1717c61ed32a017": "Die Seite konnte nicht geladen werden.",
   "c6b699978e3dfc11": "Die rechtlichen Dokumente konnten nicht geladen werden",
   "0b069aa27d11360d": "Erneut versuchen",
-  "ca49803f0ea85df9": "Verbindungsdiagnose",
-  "529a904149d3529b": [
-    "When the app connects to a computer through ",
-    ["product"],
-    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
-  ],
-  "ae81653f020635c8": "Verbindungs-Traces senden",
   "16f7045d6e848fd9": "Abstürze beim Start",
   "f10fcce752292110": "Reading crash log…",
   "02a6498aa557646c": "Keine Abstürze beim Start",
@@ -11154,7 +11147,6 @@
       "t": "s"
     }
   },
-  "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "303f9e0e53a6ce33": ["Aktionen für ", ["environment"]],
   "380ac33a4ff9f22e": "Umgebungen werden geladen",
   "5db99c0d6e154509": "Verbindungen auf diesem Gerät werden in den Einstellungen verwaltet.",
@@ -11315,16 +11307,8 @@
   },
   "464403aea87c6189": "Absturzprotokoll nicht verfügbar",
   "7464b878a45eda77": "Aufzeichnungen über Abstürze beim Start werden nur in Store- und TestFlight-Builds gespeichert.",
-  "b769ecfb64585798": "Absturzberichte",
-  "dc7bb245682702c3": "Absturzberichte senden",
-  "e98d7b1583b5057c": [
-    "Wenn die App über ",
-    ["product"],
-    " eine Verbindung zu einem Computer herstellt, sendet sie dem T3 Code-Team, wie lange jeder Schritt gedauert hat, den Fehlertyp, eine ID für diese App-Sitzung und die App-Version. Traces enthalten nie deine Threads, Prompts oder deinen Code."
-  ],
   "93eb8ae0bf209025": "Absturzprotokoll wird gelesen…",
   "4429ccae147b2b2f": "Füge den Bericht in ein GitHub-Issue ein. Er enthält die App-Version, die JavaScript-Fehlermeldung und den Komponenten-Stack. Fehlermeldungen können Werte aus der App zitieren, also lies ihn vor dem Teilen durch.",
-  "58df920ec2681250": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das T3-Code-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
   "1dd993097b000338": "Diff konnte nicht angezeigt werden",
   "9f5803fbf9c4c9f2": "Versuch, die Diff-Ansicht erneut zu laden.",
   "6303d25312581389": "Diff erneut laden",
@@ -14328,5 +14312,33 @@
         "stopped": "Durchsuchen von T3-Tools abgebrochen"
       }
     ]
-  ]
+  ],
+  "dcc0fd24f848fc86": "Aus",
+  "990b6a78dc878559": "Minimal",
+  "d4c47b2921ebb786": "Vollständig",
+  "c3ec26b98af5243d": "Beispielanfrage bei Minimal",
+  "e5a5bbbdd4fde03e": "Beispielanfrage bei Vollständig",
+  "9119efe941b9fc8c": "Gesperrt",
+  "38b45c3faaa2f21d": ["Gesperrt durch ", ["source"]],
+  "7f88501bdc37dd74": "Ältere Version",
+  "91918dfbe73ab070": "Pausiert, bis die Login-Shell antwortet",
+  "6cb68f069d92ec24": "Telemetrie",
+  "da747dbbf25cb77b": ["Nicht geändert: ", ["names"], "."],
+  "6cbc054cf15f1091": "Telemetrie ausschalten?",
+  "c80d8d0fee52ffa6": ["Telemetriestufe „", ["level"], "“ verwenden?"],
+  "f9a8bf7a0e75f97a": ["Gilt für: ", ["names"], "."],
+  "9ac81b9e18f736d9": ["Auch von ", ["computer"], " mehr senden"],
+  "0ee7299e06421f87": ["„", ["level"], "“ verwenden"],
+  "cb9ab411ab6f722a": "Was gesendet wird",
+  "83e7ea0286bd21b9": "dieses Telefon",
+  "2815d6b8322ab191": "nicht geändert",
+  "a7f25e148f5be820": "Was jede Stufe sendet",
+  "0c9a64ead7cc70d9": "Nutzungsdaten und Diagnosen senden",
+  "5f3039a039b10d25": ["„Vollständig“ gilt sofort für ", ["names"], "."],
+  "e2b6688bb2fd43bb": "Theos öffentlicher Datenexport",
+  "ab28de04b2e46e06": "Stoppt Nutzungsereignisse, Fehler- und Absturzberichte, Verbindungsdiagnosen und Agentenfeedback. Ausstehende Telemetriedaten werden verworfen.",
+  "2e68ae05b0c7a9b3": "Sendet Nutzungsereignisse mit gehashten IDs, Anbietern, Katalogmodellen und Tokenzahlen sowie Verbindungsdiagnosen. Namen von Repositorys und eigenen Modellen bleiben verborgen.",
+  "ff10758c8275086f": "„Vollständig“ sendet zusätzlich Namen eigener Modelle, Fehler- und Leistungsberichte sowie Git-Remote-Namen wie github.com/acme/app, auch bei privaten Repositorys.",
+  "23ab04030ff1775e": "Standardmäßig sendet T3 Code Nutzungsereignisse mit gehashten IDs, Absturzberichte und Verbindungsdiagnosen. Wähle die Stufe unter Einstellungen > Über T3 Code > Diagnose.",
+  "354250bda04bf4d3": "Dieses Telefon sendet auch Absturzberichte."
 }

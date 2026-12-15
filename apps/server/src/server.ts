@@ -288,8 +288,7 @@ const HTTP_ROUTER_CONFIG = {
 // Skip Effect's default 20 s grace; WebSocket scope finalizers already close connections gracefully.
 const HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS = 0;
 const layerResourceAttribution = ResourceAttribution.layer;
-const layerApplicationObservability = EventLoopMonitor.layer.pipe(
-  Layer.provideMerge(Observability.layer),
+const layerApplicationObservability = Observability.layer.pipe(
   Layer.provideMerge(layerResourceAttribution),
 );
 
@@ -956,7 +955,19 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   // Layers memoize by reference, so this is the same policy the settings layer reads.
-  Layer.provideMerge(AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer))),
+  // The event loop monitor reports stalls to analytics, so it is built over it.
+  Layer.provideMerge(
+    EventLoopMonitor.layer.pipe(
+      Layer.provideMerge(
+        // The secret store lets analytics read the linked account again after an opt-in.
+        AnalyticsService.layer.pipe(
+          Layer.provide(ManagedPolicy.layer),
+          Layer.provide(layerServerSettings),
+          Layer.provide(ServerSecretStore.layer),
+        ),
+      ),
+    ),
+  ),
   Layer.provideMerge(layerExternalLauncher),
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
@@ -1453,7 +1464,10 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
       Layer.provide(layerActivation),
       Layer.provideMerge(
-        RelayTracing.layerServerRelayBroker.pipe(Layer.provide(ManagedPolicy.layer)),
+        RelayTracing.layerServerRelayBroker.pipe(
+          Layer.provide(ManagedPolicy.layer),
+          Layer.provide(layerServerSettings),
+        ),
       ),
       Layer.provideMerge(layerHttpServer),
       Layer.provide(DatabaseMigrationProgress.layer),

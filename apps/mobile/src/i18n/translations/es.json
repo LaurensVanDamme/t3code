@@ -2198,13 +2198,6 @@
   "f1717c61ed32a017": "No se pudo cargar la página.",
   "c6b699978e3dfc11": "No se pudieron cargar los documentos legales",
   "0b069aa27d11360d": "Intentar de nuevo",
-  "ca49803f0ea85df9": "Diagnóstico de conexión",
-  "529a904149d3529b": [
-    "When the app connects to a computer through ",
-    ["product"],
-    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
-  ],
-  "ae81653f020635c8": "Enviar trazas de conexión",
   "16f7045d6e848fd9": "Fallos al iniciar",
   "f10fcce752292110": "Reading crash log…",
   "02a6498aa557646c": "No hay fallos al iniciar",
@@ -11124,7 +11117,6 @@
       "t": "s"
     }
   },
-  "bb42e5259b4a0da4": "Ayuda al equipo de T3 Code a solucionar problemas de conexión. Las trazas incluyen tiempos, tipos de error, un ID de esta sesión de la app y la versión de la app, nunca tus hilos, prompts ni código. Puedes cambiarlo en Ajustes > Acerca de T3 Code > Diagnóstico.",
   "303f9e0e53a6ce33": ["Acciones de ", ["environment"]],
   "380ac33a4ff9f22e": "Cargando entornos",
   "5db99c0d6e154509": "Las conexiones de este dispositivo se gestionan en Ajustes.",
@@ -11286,16 +11278,8 @@
   },
   "464403aea87c6189": "Registro de fallos no disponible",
   "7464b878a45eda77": "Los registros de fallos al iniciar solo se guardan en las compilaciones de la tienda y de TestFlight.",
-  "b769ecfb64585798": "Informes de fallos",
-  "dc7bb245682702c3": "Enviar informes de fallos",
-  "e98d7b1583b5057c": [
-    "Cuando la app se conecta a un ordenador mediante ",
-    ["product"],
-    ", envía al equipo de T3 Code cuánto tardó cada paso, el tipo de error, un ID de esta sesión de la app y la versión de la app. Las trazas nunca incluyen tus hilos, prompts ni código."
-  ],
   "93eb8ae0bf209025": "Leyendo el registro de fallos…",
   "4429ccae147b2b2f": "Pega el informe en una incidencia de GitHub. Contiene la versión de la app, el mensaje de error de JavaScript y la pila de componentes. Los mensajes de error pueden citar valores de la app, así que revísalo antes de compartirlo.",
-  "58df920ec2681250": "Cuando la app falla o encuentra un error, envía al equipo de T3 Code el mensaje de error, la traza de la pila, la versión de la app y el modelo y la versión del sistema del dispositivo. Cada inicio también envía tiempos de arranque. Los informes llevan un ID aleatorio para esta instalación.",
   "1dd993097b000338": "No se pudo mostrar el diff",
   "9f5803fbf9c4c9f2": "Prueba a cargar de nuevo la vista del diff.",
   "6303d25312581389": "Reintentar diff",
@@ -14291,5 +14275,33 @@
         "stopped": "Se dejó de buscar herramientas de T3"
       }
     ]
-  ]
+  ],
+  "dcc0fd24f848fc86": "Desactivada",
+  "990b6a78dc878559": "Mínima",
+  "d4c47b2921ebb786": "Completa",
+  "c3ec26b98af5243d": "Solicitud de ejemplo con Mínima",
+  "e5a5bbbdd4fde03e": "Solicitud de ejemplo con Completa",
+  "9119efe941b9fc8c": "Bloqueada",
+  "38b45c3faaa2f21d": ["Bloqueada por ", ["source"]],
+  "7f88501bdc37dd74": "Versión anterior",
+  "91918dfbe73ab070": "En pausa hasta que responda su shell de inicio de sesión",
+  "6cb68f069d92ec24": "Telemetría",
+  "da747dbbf25cb77b": ["Sin cambios: ", ["names"], "."],
+  "6cbc054cf15f1091": "¿Desactivar la telemetría?",
+  "c80d8d0fee52ffa6": ["¿Usar la telemetría ", ["level"], "?"],
+  "f9a8bf7a0e75f97a": ["Se aplica a: ", ["names"], "."],
+  "9ac81b9e18f736d9": ["Enviar más también desde ", ["computer"]],
+  "0ee7299e06421f87": ["Usar ", ["level"]],
+  "cb9ab411ab6f722a": "Qué se envía",
+  "83e7ea0286bd21b9": "este teléfono",
+  "2815d6b8322ab191": "sin cambios",
+  "a7f25e148f5be820": "Qué envía cada nivel",
+  "0c9a64ead7cc70d9": "Enviar datos de uso y diagnósticos",
+  "5f3039a039b10d25": ["Completa se aplica de inmediato en ", ["names"], "."],
+  "e2b6688bb2fd43bb": "Datos que Theo hizo públicos",
+  "ab28de04b2e46e06": "Detiene los eventos de uso, los informes de errores y cierres inesperados, los diagnósticos de conexión y los comentarios de agentes. Se descarta la telemetría en cola.",
+  "2e68ae05b0c7a9b3": "Envía eventos de uso con hashes de identificadores, proveedores, modelos del catálogo y recuentos de tokens, además de diagnósticos de conexión. Oculta los nombres de repositorios y modelos personalizados.",
+  "ff10758c8275086f": "Completa añade nombres de modelos personalizados, informes de errores y rendimiento y nombres de remotos de Git como github.com/acme/app, incluso en repositorios privados.",
+  "23ab04030ff1775e": "De forma predeterminada, T3 Code envía eventos de uso con hashes de identificadores, informes de cierres inesperados y diagnósticos de conexión. Elige el nivel en Ajustes > Acerca de T3 Code > Diagnósticos.",
+  "354250bda04bf4d3": "Este teléfono también envía informes de cierres inesperados."
 }

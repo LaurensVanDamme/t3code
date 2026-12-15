@@ -1,54 +1,61 @@
 # Product analytics
 
-The server owns analytics delivery, opt-out, and identity for every connected client. Clients never
-load an analytics browser SDK, and visiting hosted web without an authenticated connection does not
-count as product use.
+The server owns delivery and tier enforcement for usage events. Each client also enforces its local tier before sending analytics fields to a host. Clients never load an analytics browser SDK, and visiting hosted web without an authenticated connection does not count as product use.
 
 ## Identity
 
-- **`distinct_id` is the install id.** Both are the hash of a random id persisted in the state
-  directory. Events carry it under both names because older builds derived `distinct_id` from the
-  Codex or Claude sign-in files, so the ingest side counts installs by `installId`.
-- **Identity never comes from a provider.** Do not read a provider's sign-in files or derive an id
-  or owner from a user's OpenAI, Claude, or other provider account, even hashed: users did not sign
-  in to those to be identified by T3 Code.
-- **Resolve owners at query time.** `install.owner_observed` links installs to owners (Connect
-  account, client device). Two Connect accounts are never merged as one person.
-- **Hash everywhere with [one helper](../../packages/shared/src/telemetryId.ts).** Clients and
-  servers hash with the same SHA-256 helper so IDs correlate; the server accepts only hashes from
-  clients.
+- **`installId` is the install hash.** Compute it on the first permitted event from a random ID in the state directory. Hosts at Off or waiting for the shell skip identity creation and the startup heartbeat. Ingest stores it as sent.
+- **Identity never comes from a provider.** Do not read a provider's sign-in files or derive an id or owner from a user's OpenAI, Claude, or other provider account, even hashed: users did not sign in to those to be identified by T3 Code.
+- **Resolve owners at query time.** `install.owner_observed` links installs to owners (Connect account, client device). Two Connect accounts are never merged as one person. Off clears the deduplication set and queued links. Active sockets keep their original metadata until they disconnect. When collection resumes, the server reads the linked account again and counts the clients that are still connected as observed now.
+- **Stored owner IDs are keyed.** Ingest replaces each `ownerId` with an HMAC under a key only ingest holds, before it stores or forwards the row. A raw account or device ID alone does not match stored rows; lookups go through ingest.
+- **Hash everywhere with [one helper](../../packages/shared/src/telemetryId.ts).** Clients and servers hash with the same SHA-256 helper so IDs correlate; the server accepts only hashes from clients.
 
 ## Attribution boundaries
 
+- The device's telemetry setting gates all analytics fields on new WebSocket connections. Check before reading IDs and again after the storage read. Authentication and protocol negotiation work without these fields. A host can be locked at a different level or too old to honor the device's choice.
 - Client dimensions (`surface`, etc.) belong to the event's WebSocket connection, never a
   server-global "current client". Keep client and server dimensions separate, and leave missing
   client metadata unknown rather than backfilling from server properties.
 - Active-use reports count `client.turn.requested` (deduplicated by command ID), not connections
   (T3 Connect sessions renew hourly).
 
+## Tiers, precedence, and fleet sync
+
+- The tier (`off` | `minimal` | `full`) and its lock come from `resolveTelemetryStatus` in [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). Policy and environment controls take precedence over saved choices. The precedence is in the [user doc](../user/telemetry.md#environment-variables-and-managed-policies).
+- **A host saves its tier in its settings, and only `server.setTelemetryTier` changes it.** That RPC checks locks and drops queued data the new tier disallows. `server.updateSettings` ignores the two tier keys.
+- **Desktop waits for the user's shell.** Shell profiles can hold an opt-out, so a desktop host reports `paused` and sends nothing, client error reports included, until the user's preferred shell answers (`profileKnown` on the shell snapshot): `SHELL`, or the account shell when `SHELL` is unset. This is separate from the PATH fallback: an account shell or a fallback shell can supply PATH while telemetry stays paused, and a shell that never answers keeps the pause. Clients show a paused host with its saved tier and never select it by default for a raise.
+- **Status changes ride on settings pushes.** `settingsUpdated` and the sparse `settingsPatched` carry optional `telemetry` and `relayTracingAllowed`, sent when the status changes. Every client version decodes them, and the sparse settings protocol is unchanged. The status stream starts with the current value and is compared with the snapshot, so a change between the two is not lost. Clients never derive relay tracing from the tier, because the OTel kill switches also stop it.
+- **A saved tier and its time stay together.** A plain settings push and a status push can arrive in either order. Clients read a host's choice (`telemetryTier` with `telemetryTierUpdatedAt`) from its settings only, and use the status for the level it runs at, its lock and its pause. Pairing a new time with the old status tier would spread a choice nobody made.
+- **Fleet sync only lowers.** Each client saves `telemetryTier` and `telemetryTierUpdatedAt`, and [`telemetryFleet.ts`](../../packages/client-runtime/src/state/telemetryFleet.ts) plans what a choice reaches. An explicit choice lowers every connected, writable, unlocked host. A raise to Minimal reaches only the hosts the user selected in the review. Full has no review: the click is the opt-in, so each client names the targets before the click (editable, below Full, not paused) and passes their IDs. The fleet raises only a host that was shown and is still a target, so a host that came back between the render and the click is not raised. A choice made before the device's own level is known counts as a raise and sends nothing until it is saved. A write raises a host only with `raise: true`, so a reduction that lands after the host went lower cannot undo that. The current level can be chosen again to reach a host that still differs. In the background, a stricter choice that has a time spreads to this device and to those hosts unless the target's own choice is newer; a default nobody chose spreads nothing. Read-only, locked, legacy, and offline hosts are neither sources nor targets. Device clocks differ, so a tie resolves to the more private tier. The server applies the same rule to `fleet_sync` writes, and also refuses a stale explicit raise. A background write is tried once per connection and again after the host reconnects, and a write counts only when the host answers with the new tier.
+- **Unreadable consent means no sending.** Only a missing key or a missing file reads the `minimal` default. A saved tier that cannot be read, a settings file that cannot be read or decoded, and a phone whose database or fallback copy cannot be read all read as `off`. That `off` has no time, so it never spreads as a choice, and the phone never saves a readable older copy over an unreadable one.
+- **Failed local saves cap, never raise.** A lower tier the device could not persist applies until reload or restart, and the user can choose it again to retry the save. When the device cannot save, its hosts are still lowered, no host is raised, and each skipped raise is reported.
+- **Off sends no telemetry.** The client sends the setting to eligible hosts. Neither the client nor the host reports the choice or flushes the queue before disabling telemetry.
+- **Each channel has one consent source.** Server relay tracing follows the server's status. Web relay tracing needs both the client's own tier and the primary server's permission. Mobile crash reports and mobile relay traces follow the phone's saved tier. The mobile Nitro client sends nothing of its own.
+
 ## Collection boundary and delivery
 
-- Payloads stay strictly to product metadata, closed contract enums, and normalized measurements:
-  never attach prompts, file paths, credentials, raw provider payloads, device names, conversation
-  IDs, or user-named provider instance IDs. Models in the bundled manifest or a vendor's own
-  model list report their catalog slug, with aliases and routed IDs mapped to it. Any other model
-  ID can name a user, a deployment, or a local file, so it reports only `custom:<driver>`.
-- The sole exception is opt-in `agent.feedback`, which
-  [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
-  values, and secret-shaped strings, and only attaches bounded conversation traces when the user
-  explicitly previews and sends them. Each report is sent under its own id without `installId` or
-  host properties, in a request of its own, so it links to no install or other report; reports sent
-  without a preview carry only their categories and the closed code of the tool failure they
-  follow. With no install to count, the machine dedupes instead: it sends one such report per
-  subject and code a day and keeps repeats local, so a day's reports of a problem count machines.
-- A declared tool failure reaches the MCP result as its message alone. Its code is only known where
-  the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
-  to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
-- Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
-  UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
-  cannot loop forever.
-- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
-  they do not inflate install counts. CI detection is `isCiEnvironment` in
-  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
-  `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; a managed policy that denies telemetry
-  overrides everything.
+- Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) posts batches to `POST ${ingestHost}/v2/events` with shared `context`, the declared `tier`, and a UUIDv7 per event. A batch holds one tier. An event without an install ID goes alone with `installId: null` and only `{ appVersion, channel }` as context.
+- **One field list per event and tier.** [`eventProjection.ts`](../../apps/server/src/telemetry/eventProjection.ts) keeps only the listed fields before an event is queued, and ingest keeps the same lists and drops what it does not know. A new event or property needs an entry in both before it is stored. A caller may supply Full fields even at Minimal. The projection must enforce the tier independently of the caller. Keep the in-app examples in `telemetryFleet.ts` in step.
+- **Minimal usage events** contain product metadata, hashed IDs, closed contract enums and normalized measurements. They omit prompts, file paths, credentials, raw provider payloads, device names, conversation IDs, repository names, or user-named provider instance IDs. Models in the bundled manifest or a vendor's own model list report their catalog slug; any other model reports `custom:<driver>`.
+- **Full** adds scrubbed custom model IDs (`scrubModelId`), Git remotes as `host/owner/repo` (from the cached `RepositoryIdentity` only, never a local path or a git process on a hot path), time to first output, `perf.signal` stall signals, non-default setting names (never values), and `error.reported`, throttled per fingerprint. An error report carries an error type or code, workspace-relative app frames with line numbers, a fingerprint, and a repeat count; never a message or a stack. Frames come only from the stack locations at the end of a stack, so a path quoted in the message is never one. Filter on the device: a client reports an error only when it and its host are both at Full.
+- **A lower tier never sends what a higher one queued.** When the tier drops, queued events and the batch waiting for a retry are projected again at the new tier, or dropped at `off`. Pending error repeat counts are dropped too. Work that crossed an async boundary is revoked too: a send that fails after a reduction is not retried, and an event still being written is not queued, also when the tier is back by then.
+- **v2 rows carry no network data.** Ingest blanks IP, geography, network, and user agent for `/v2/events` and uses the IP only for rate limiting. Legacy `/batch/` traffic from older builds still stores them, with IP, city, and user agent on a best-effort 30-day TTL. Usage rows expire five years after receipt, and archive files are cleaned in a separate pass. The user doc and privacy policy describe this; update them if ingest changes.
+- **Feedback rides analytics.** Opt-in `agent.feedback` ([`FeedbackService.ts`](../../apps/server/src/feedback/FeedbackService.ts)) scrubs paths, private values, URL queries, and secret-shaped strings with the [shared scrubber](../../packages/shared/src/telemetryScrub.ts), and attaches bounded conversation text only when the user previews and sends it. Reports go out without `installId` or host context. At `off` an approved report stays local and its card settles as not sent. Rate limits and daily dedupe live in [`FeedbackStore.ts`](../../apps/server/src/feedback/FeedbackStore.ts).
+- A declared tool failure reaches the MCP result as its message alone. Its code is only known where the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
+- Delivery backs off on failure and drops batches after bounded retries.
+- Dev-runner servers and servers on CI runners turn telemetry and relay tracing off by default so they do not inflate install counts. An explicit `T3CODE_TELEMETRY_ENABLED=true` or `T3CODE_TELEMETRY_TIER` overrides both defaults; a managed policy that denies telemetry overrides everything.
+
+## Relay traces
+
+- [`relayTracing.ts`](../../packages/shared/src/relayTracing.ts) splits consent into numbered intervals, with one exporter per interval. An interval ends for good when consent is withdrawn, so spans queued or waiting for a retry never leave, also when consent returns before the exporter would have sent them. Call `consent.update()` right after an input of the consent changes.
+
+## Mobile crash reports
+
+- Mobile crash reports stay on at Minimal by design. Our `expo-observe` patch gates dispatch by launch, not by clock: a launch's rows leave only after a `configure` with dispatch on in that launch. An Off forgets every confirmed launch and denies the current one, so neither that launch nor any earlier unsent row can leave, even if the user returns to On before the next launch. The phone configures the SDK only after the saved tier loads.
+- The patch replaces error messages with the error type, keeps only the frame locations at the end of a JS stack, and drops known free-text native fields. Native frames, codes, platform details, session and install IDs, and app and device info still leave. Raw crash details can stay on the device, and the Diagnostics screen lets the user copy a startup crash report by hand.
+
+## Rollout and rollback
+
+- **Ingest first.** Ingest serves `/v2/events` with the field lists and owner keying before any sender uses them. It drops unknown events and fields, and a missing endpoint makes senders retry and then drop batches.
+- **Legacy builds ignore saved consent.** Server and desktop builds before the three tiers do not read `telemetryTier`, and fleet sync treats them as unsupported. Before downgrading a host to such a build, set an opt-out that version supports (`T3CODE_TELEMETRY_ENABLED=false` is the oldest; `DO_NOT_TRACK` is newer), confirm the process starts with it, then restart.
+- **Mobile needs a native build.** Launch consent and text removal live in native `expo-observe` code, so an over-the-air JS update does not bring them. The SDK ships prebuilt Android binaries that skip the patch, so `expo-observe` and `expo-app-metrics` must stay in the mobile `buildFromSource` list.

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
 import assetLinks from "../web/public/.well-known/assetlinks.json";
+import mobilePackage from "./package.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
@@ -42,4 +43,12 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+// The SDK ships a prebuilt Android expo-observe that skips our consent patch, and its source build
+// needs the expo-app-metrics Gradle project.
+it("builds expo-observe and expo-app-metrics from source", () => {
+  expect(mobilePackage.expo.autolinking.buildFromSource).toEqual(
+    expect.arrayContaining(["expo-observe", "expo-app-metrics"]),
+  );
 });

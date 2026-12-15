@@ -85,13 +85,38 @@ export const primaryServerConfigAtom = Atom.make(
   (get): ServerConfig | null => get(primaryServerStateAtom).config,
 ).pipe(Atom.withLabel("web-primary-server-config"));
 
-// The config cache can outlive the session and predate an opt-out.
-export const primaryRelayTracingAllowedAtom = Atom.make((get): boolean | null => {
+// The config cache can outlive the session and predate an opt-out, so nothing is allowed until
+// this session has its own config. From then on the server's current permission counts, so a
+// host that goes from Off to Minimal resumes tracing without a reload.
+const primaryRelayTracingSessionAtom = Atom.make((get) => {
   const environmentId = get(primaryEnvironmentIdAtom);
-  const config =
+  const initial =
     environmentId === null ? null : get(environmentSession.initialConfigValueAtom(environmentId));
-  return config === null ? null : config.observability.relayTracingAllowed !== false;
-}).pipe(Atom.withLabel("web-primary-relay-tracing-allowed"));
+  const live = get(primaryServerConfigAtom);
+  const previous = Option.getOrNull(
+    get.self<{
+      readonly initial: ServerConfig | null;
+      readonly staleLive: ServerConfig | null;
+      readonly allowed: boolean | null;
+    }>(),
+  );
+  if (initial === null) return { initial, staleLive: live, allowed: null };
+  // A new session starts from its own config. The live config it finds can be the last value of
+  // the session before, so it counts only after it changes.
+  if (previous?.initial !== initial) {
+    return {
+      initial,
+      staleLive: live,
+      allowed: initial.observability.relayTracingAllowed !== false,
+    };
+  }
+  if (live === null || live === previous.staleLive) return previous;
+  return { initial, staleLive: null, allowed: live.observability.relayTracingAllowed !== false };
+}).pipe(Atom.withLabel("web-primary-relay-tracing-session"));
+
+export const primaryRelayTracingAllowedAtom = Atom.make(
+  (get): boolean | null => get(primaryRelayTracingSessionAtom).allowed,
+).pipe(Atom.withLabel("web-primary-relay-tracing-allowed"));
 
 export const primaryServerConfigEventAtom = Atom.make(
   (get): ServerConfigStreamEvent | null => get(primaryServerStateAtom).latestEvent,

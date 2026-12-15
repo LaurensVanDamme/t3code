@@ -43,32 +43,20 @@ const clientMetadataTokenExchangeFields = (
   };
 };
 
-/** Hashes of who is connecting. Only hashes leave the client. */
-export interface ClientOwnerParams {
-  readonly connect?: string;
-  readonly device?: string;
-}
-
-/**
- * Tells the environment, for analytics, which T3 Connect account and device
- * are connecting, so it can count the environment as theirs.
- */
-export const readClientOwnerParams = Effect.gen(function* () {
-  const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
-  const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
-  const device = yield* (yield* ClientCapabilities.AnalyticsDevice).id;
-  return {
-    ...(Option.isSome(account) ? { connect: hashTelemetryId(account.value.accountId) } : {}),
-    ...(Option.isSome(device) ? { device: hashTelemetryId(device.value) } : {}),
-  } satisfies ClientOwnerParams;
-});
-
-export const appendClientConnectionParams = (
+/** Only analytics uses these fields. A remote host can have a different telemetry level. */
+export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   url: URL,
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
-  owners?: ClientOwnerParams,
-): void => {
+) {
+  const analytics = yield* ClientCapabilities.AnalyticsDevice;
+  if (!analytics.enabled()) return;
+  const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
+  const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
+  const device = yield* analytics.id;
+  // The user may have turned telemetry off while the device read secure storage.
+  if (!analytics.enabled()) return;
+
   if (clientMetadata?.surface) {
     url.searchParams.set("clientSurface", clientMetadata.surface);
   }
@@ -106,13 +94,13 @@ export const appendClientConnectionParams = (
   if (connectionMethod) {
     url.searchParams.set("connectionMethod", connectionMethod);
   }
-  if (owners?.connect) {
-    url.searchParams.set("clientOwner", owners.connect);
+  if (Option.isSome(account)) {
+    url.searchParams.set("clientOwner", hashTelemetryId(account.value.accountId));
   }
-  if (owners?.device) {
-    url.searchParams.set("clientDevice", owners.device);
+  if (Option.isSome(device)) {
+    url.searchParams.set("clientDevice", hashTelemetryId(device.value));
   }
-};
+});
 
 export const exchangeRemoteDpopAccessToken = Effect.fn(
   "clientRuntime.authorization.exchangeRemoteDpopAccessToken",
@@ -273,7 +261,7 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
   );
 });
 
-function rpcSocketUrl(wsBaseUrl: string): URL {
+export function rpcSocketUrl(wsBaseUrl: string): URL {
   const url = new URL(wsBaseUrl);
   if (url.pathname === "" || url.pathname === "/") {
     url.pathname = "/ws";
@@ -290,12 +278,7 @@ export const resolveDirectBearerWebSocketConnection = Effect.fn(
   readonly connectionMethod?: ClientConnectionMethod;
 }) {
   const url = rpcSocketUrl(input.wsBaseUrl);
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
+  yield* appendClientAnalyticsParams(url, input.clientMetadata, input.connectionMethod);
   return {
     socketUrl: url.toString(),
     socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
@@ -321,12 +304,7 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
 
   const url = rpcSocketUrl(input.wsBaseUrl);
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
+  yield* appendClientAnalyticsParams(url, input.clientMetadata, input.connectionMethod);
   return url.toString();
 });
 
@@ -377,11 +355,6 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
   url.searchParams.set("dpop", upgradeProof);
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
+  yield* appendClientAnalyticsParams(url, input.clientMetadata, input.connectionMethod);
   return url.toString();
 });

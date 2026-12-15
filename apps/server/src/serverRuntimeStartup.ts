@@ -8,6 +8,7 @@ import {
   type Project,
   ProjectId,
   ProviderInstanceId,
+  sendingTelemetryTier,
   ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -23,10 +24,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
@@ -152,6 +155,8 @@ export const makeCommandGate = Effect.gen(function* () {
 
 const recordStartupHeartbeat = Effect.gen(function* () {
   const analytics = yield* AnalyticsService.AnalyticsService;
+  const tier = sendingTelemetryTier(yield* analytics.status);
+  if (tier === "off") return;
   const projects = yield* ProjectService.ProjectService;
   const threads = yield* ThreadManagement.ThreadManagementService;
 
@@ -178,8 +183,37 @@ const recordStartupHeartbeat = Effect.gen(function* () {
   yield* analytics.record("server.boot.heartbeat", {
     threadCount,
     projectCount,
+    ...(tier === "full" ? yield* fullStartupProperties : {}),
   });
   yield* analytics.recordOwners(yield* getServerOwners, "server");
+});
+
+const fullStartupProperties = Effect.gen(function* () {
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(DEFAULT_SERVER_SETTINGS),
+        onSome: (service) => service.getSettings,
+      }),
+    ),
+    Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
+  );
+  const instances = Object.values(settings.providerInstances);
+  return {
+    providerInstanceCount: instances.length,
+    enabledDrivers: [
+      ...new Set(
+        instances.filter((instance) => instance.enabled !== false).map(({ driver }) => driver),
+      ),
+    ].toSorted(),
+    nonDefaultSettingKeys: Struct.keys(DEFAULT_SERVER_SETTINGS)
+      .filter(
+        (key) =>
+          !key.startsWith("telemetryTier") &&
+          JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SERVER_SETTINGS[key]),
+      )
+      .toSorted(),
+  };
 });
 
 const getAutoBootstrapThreadModelSelection = (): ModelSelection => ({

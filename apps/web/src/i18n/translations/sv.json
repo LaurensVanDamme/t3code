@@ -13188,16 +13188,6 @@
   "e91952ce5869d80c": "nu",
   "216ab7514aea1d61": "Starta utan agent",
   "3ea437f214bc0c1d": "Tillbaka",
-  "b089e0792d542bed": [
-    "T3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "integritetspolicyn"
-    },
-    " för att välja bort det."
-  ],
   "b33f35083757b42c": [
     "Se",
     " ",
@@ -23412,5 +23402,60 @@
         "stopped": "Slutade söka bland T3-verktyg"
       }
     ]
+  ],
+  "da747dbbf25cb77b": ["Inte ändrat: ", ["names"], "."],
+  "a780192787ba0339": "Stäng av",
+  "63d8ab81051a8bf2": "Integritet och telemetri",
+  "dcc0fd24f848fc86": "Av",
+  "990b6a78dc878559": "Minimal",
+  "d4c47b2921ebb786": "Fullständig",
+  "c3ec26b98af5243d": "Exempelförfrågan vid Minimal",
+  "e5a5bbbdd4fde03e": "Exempelförfrågan vid Fullständig",
+  "38b45c3faaa2f21d": ["Låst av ", ["source"]],
+  "7f88501bdc37dd74": "Äldre version",
+  "91918dfbe73ab070": "Pausad tills inloggningsskalet svarar",
+  "6cbc054cf15f1091": "Stänga av telemetri?",
+  "c80d8d0fee52ffa6": ["Använda telemetrinivån ", ["level"], "?"],
+  "f9a8bf7a0e75f97a": ["Gäller: ", ["names"], "."],
+  "688280f8a1e75025": "Stäng av",
+  "0ee7299e06421f87": ["Använd ", ["level"]],
+  "2521a9e6a981eb30": "Telemetrinivå",
+  "5fbc215fa4304404": "Skicka mer även från",
+  "6cb68f069d92ec24": "Telemetri",
+  "5d54f2709400fd46": "integritet analys användningsdata spårning välja bort diagnostik kraschrapporter av minimal fullständig",
+  "ab28de04b2e46e06": "Stoppar användningshändelser, fel- och kraschrapporter, anslutningsdiagnostik och agentfeedback. Telemetri i kön tas bort.",
+  "2e68ae05b0c7a9b3": "Skickar användningshändelser med hashade ID:n, leverantörer, katalogmodeller och antal token samt anslutningsdiagnostik. Döljer namn på kodförråd och egna modeller.",
+  "ff10758c8275086f": "Fullständig skickar även namn på egna modeller, fel- och prestandarapporter och namn på Git-fjärrarkiv som github.com/acme/app, även för privata arkiv.",
+  "12b34c0409ab73fb": "Telemetri är avstängd på den här enheten. Kontrollera nivån för varje dator i Inställningar.",
+  "ba54954593729784": [
+    "Som standard skickar T3 Code användningshändelser med hashade ID:n och anslutningsdiagnostik. Se",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "integritetspolicyn"
+    },
+    "."
+  ],
+  "5f3039a039b10d25": ["Fullständig börjar gälla direkt på ", ["names"], "."],
+  "263df29d5a972fd7": "Theos offentliga export",
+  "c0cc570eb8f9defe": [
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Vad varje nivå skickar"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Theos offentliga export"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "Integritetspolicy"
+    }
   ]
 }

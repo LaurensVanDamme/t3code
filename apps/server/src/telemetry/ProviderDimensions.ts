@@ -1,8 +1,10 @@
 import type {
   ModelSelection,
   OrchestrationV2ThreadShell,
+  RepositoryIdentity,
   ServerProvider,
 } from "@t3tools/contracts";
+import { scrubModelId } from "@t3tools/shared/telemetryScrub";
 
 import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
 
@@ -12,7 +14,7 @@ export interface ProviderDimensions {
 }
 
 /**
- * Anonymous provider and model for a model selection. Instance ids are
+ * Provider and catalog model for a model selection. Instance ids are
  * user-defined, so only the driver kind is reported.
  */
 export function providerDimensions(
@@ -71,6 +73,33 @@ export function modelLabel(
   model: string,
 ): string {
   return catalogSlug(providers, model) ?? `custom:${driver}`;
+}
+
+/** The ACP registry agent a provider runs, such as `gemini`. Sent at Full only. */
+export function acpAgentId(provider: ServerProvider | undefined): string | undefined {
+  if (provider?.driver !== "acpRegistry") return undefined;
+  const id = provider.continuation?.groupKey.replace(/^acpRegistry:/u, "").trim();
+  return id === undefined || id === "" || id.startsWith("instance:") ? undefined : id;
+}
+
+// `host/owner/repo`: a dotted host and at least two path segments, so no local path, login,
+// port, or URL fits.
+const REMOTE_REPOSITORY =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:\/[A-Za-z0-9._-]+){2,}$/iu;
+
+/**
+ * A project's Git remote as `host/owner/repo`, sent at Full only. A repository without a remote
+ * of that shape sends nothing, so local paths and folder names never leave.
+ */
+export function repositoryProperties(identity: RepositoryIdentity | null | undefined): {
+  readonly repo?: string;
+  readonly repoHostKind?: string;
+} {
+  const key = identity?.origin?.canonicalKey ?? identity?.canonicalKey;
+  if (key === undefined || key.length > 200 || key.includes("..") || !REMOTE_REPOSITORY.test(key)) {
+    return {};
+  }
+  return { repo: key, repoHostKind: identity?.provider ?? "other" };
 }
 
 function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {
@@ -264,6 +293,9 @@ export function agentToolProperties(input: {
     tool: input.tool,
     callerProvider: caller.provider,
     callerModel: caller.model,
+    // Raw model names are Full only: `eventProjection.ts` drops them at Minimal.
+    callerRawModel:
+      input.caller === undefined ? undefined : scrubModelId(input.caller.modelSelection.model),
     callerOrigin:
       input.caller === undefined
         ? undefined
@@ -284,6 +316,7 @@ export function agentToolProperties(input: {
       ...base,
       targetProvider: target.provider,
       targetModel: target.model,
+      targetRawModel: scrubModelId(thread.modelSelection.model),
       targetRuntimeMode: thread.runtimeMode,
       targetInteractionMode: thread.interactionMode,
       crossProvider: crossProvider(caller.provider, target.provider),

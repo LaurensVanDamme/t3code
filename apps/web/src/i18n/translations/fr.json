@@ -13325,16 +13325,6 @@
   "e91952ce5869d80c": "maintenant",
   "216ab7514aea1d61": "Commencer sans agent",
   "3ea437f214bc0c1d": "Retour",
-  "b089e0792d542bed": [
-    "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "politique de confidentialité"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Consultez la",
     " ",
@@ -23683,5 +23673,60 @@
         "stopped": "Arrêt de la recherche d’outils T3"
       }
     ]
+  ],
+  "da747dbbf25cb77b": ["Non modifié : ", ["names"], "."],
+  "a780192787ba0339": "Désactiver",
+  "63d8ab81051a8bf2": "Confidentialité et télémétrie",
+  "dcc0fd24f848fc86": "Désactivée",
+  "990b6a78dc878559": "Minimale",
+  "d4c47b2921ebb786": "Complète",
+  "c3ec26b98af5243d": "Exemple de requête au niveau Minimale",
+  "e5a5bbbdd4fde03e": "Exemple de requête au niveau Complète",
+  "38b45c3faaa2f21d": ["Verrouillée par ", ["source"]],
+  "7f88501bdc37dd74": "Ancienne version",
+  "91918dfbe73ab070": "En pause jusqu’à la réponse de son shell de connexion",
+  "6cbc054cf15f1091": "Désactiver la télémétrie ?",
+  "c80d8d0fee52ffa6": ["Utiliser la télémétrie ", ["level"], " ?"],
+  "f9a8bf7a0e75f97a": ["S’applique à : ", ["names"], "."],
+  "688280f8a1e75025": "Désactiver",
+  "0ee7299e06421f87": ["Utiliser ", ["level"]],
+  "2521a9e6a981eb30": "Niveau de télémétrie",
+  "5fbc215fa4304404": "Envoyer aussi davantage depuis",
+  "6cb68f069d92ec24": "Télémétrie",
+  "5d54f2709400fd46": "confidentialité analytique données d’utilisation suivi désactivation diagnostics rapports de plantage désactivée minimale complète",
+  "ab28de04b2e46e06": "Arrête les événements d’utilisation, les rapports d’erreur et de plantage, les diagnostics de connexion et les retours des agents. La télémétrie en attente est supprimée.",
+  "2e68ae05b0c7a9b3": "Envoie des événements d’utilisation avec des identifiants hachés, les fournisseurs, les modèles du catalogue et le nombre de jetons, ainsi que des diagnostics de connexion. Masque les noms des dépôts et des modèles personnalisés.",
+  "ff10758c8275086f": "Le niveau Complet ajoute les noms des modèles personnalisés, les rapports d’erreur et de performance et les noms des dépôts Git distants comme github.com/acme/app, même pour les dépôts privés.",
+  "12b34c0409ab73fb": "La télémétrie est désactivée sur cet appareil. Vérifiez le niveau de chaque ordinateur dans les réglages.",
+  "ba54954593729784": [
+    "Par défaut, T3 Code envoie des événements d’utilisation avec des identifiants hachés et des diagnostics de connexion. Consultez la",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "politique de confidentialité"
+    },
+    "."
+  ],
+  "5f3039a039b10d25": ["La télémétrie complète s’applique immédiatement à ", ["names"], "."],
+  "263df29d5a972fd7": "Export public de Theo",
+  "c0cc570eb8f9defe": [
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Ce que chaque niveau envoie"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Export public de Theo"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "Politique de confidentialité"
+    }
   ]
 }

@@ -44,6 +44,7 @@ import {
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import { telemetryFleet } from "./state/telemetry.ts";
 import { beginNewChat } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { resolveAndroidNavigationStyle } from "./state/preferences.logic.ts";
@@ -152,6 +153,7 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
 export function App() {
   // Restore unsent threads once navigation mounts.
   useEffect(() => {
+    const stopTelemetry = telemetryFleet.start();
     installAppLinks();
     void startThreadOutbox();
     const stopShortcuts = installAppShortcuts();
@@ -160,6 +162,7 @@ export function App() {
     const stopAgentRowLayout = installAgentThreadRowLayout();
     return () => {
       stopAgentRowLayout();
+      stopTelemetry();
       stopShortcuts();
       stopShares();
       stopSplitSync();

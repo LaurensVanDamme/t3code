@@ -14388,16 +14388,6 @@
   "e91952ce5869d80c": "teraz",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "3ea437f214bc0c1d": "Wstecz",
-  "b089e0792d542bed": [
-    "T3 Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "polityka prywatności"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Zobacz",
     " ",
@@ -25264,5 +25254,60 @@
         "stopped": "Zatrzymano przeszukiwanie narzędzi T3"
       }
     ]
+  ],
+  "da747dbbf25cb77b": ["Bez zmian: ", ["names"], "."],
+  "a780192787ba0339": "Wyłącz",
+  "63d8ab81051a8bf2": "Prywatność i telemetria",
+  "dcc0fd24f848fc86": "Wyłączona",
+  "990b6a78dc878559": "Minimalna",
+  "d4c47b2921ebb786": "Pełna",
+  "c3ec26b98af5243d": "Przykładowe żądanie na poziomie Minimalna",
+  "e5a5bbbdd4fde03e": "Przykładowe żądanie na poziomie Pełna",
+  "38b45c3faaa2f21d": ["Zablokowana przez ", ["source"]],
+  "7f88501bdc37dd74": "Starsza wersja",
+  "91918dfbe73ab070": "Wstrzymana do odpowiedzi powłoki logowania",
+  "6cbc054cf15f1091": "Wyłączyć telemetrię?",
+  "c80d8d0fee52ffa6": ["Użyć telemetrii na poziomie „", ["level"], "”?"],
+  "f9a8bf7a0e75f97a": ["Dotyczy: ", ["names"], "."],
+  "688280f8a1e75025": "Wyłącz",
+  "0ee7299e06421f87": ["Użyj: ", ["level"]],
+  "2521a9e6a981eb30": "Poziom telemetrii",
+  "5fbc215fa4304404": "Wysyłaj więcej także z",
+  "6cb68f069d92ec24": "Telemetria",
+  "5d54f2709400fd46": "prywatność analityka dane o użyciu śledzenie rezygnacja diagnostyka raporty o awariach wyłączona minimalna pełna",
+  "ab28de04b2e46e06": "Zatrzymuje wysyłanie zdarzeń użycia, raportów o błędach i awariach, diagnostyki połączeń i opinii agentów. Usuwa oczekujące dane telemetryczne.",
+  "2e68ae05b0c7a9b3": "Wysyła zdarzenia użycia ze skrótami identyfikatorów, dostawcami, modelami z katalogu i liczbą tokenów oraz diagnostykę połączeń. Ukrywa nazwy repozytoriów i modeli niestandardowych.",
+  "ff10758c8275086f": "Pełna telemetria obejmuje też nazwy modeli niestandardowych, raporty o błędach i wydajności oraz nazwy zdalnych repozytoriów Git, np. github.com/acme/app, również prywatnych.",
+  "12b34c0409ab73fb": "Telemetria jest wyłączona na tym urządzeniu. Sprawdź poziom na każdym komputerze w ustawieniach.",
+  "ba54954593729784": [
+    "Domyślnie T3 Code wysyła zdarzenia użycia ze skrótami identyfikatorów i diagnostykę połączeń. Zobacz",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "politykę prywatności"
+    },
+    "."
+  ],
+  "5f3039a039b10d25": ["Pełna telemetria zacznie działać od razu na ", ["names"], "."],
+  "263df29d5a972fd7": "Dane udostępnione publicznie przez Theo",
+  "c0cc570eb8f9defe": [
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Co wysyła każdy poziom"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Dane udostępnione publicznie przez Theo"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "Polityka prywatności"
+    }
   ]
 }

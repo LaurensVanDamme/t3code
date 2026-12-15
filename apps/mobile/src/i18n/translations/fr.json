@@ -2211,13 +2211,6 @@
   "f1717c61ed32a017": "La page n’a pas pu être chargée.",
   "c6b699978e3dfc11": "Impossible de charger les documents juridiques",
   "0b069aa27d11360d": "Réessayer",
-  "ca49803f0ea85df9": "Diagnostic de connexion",
-  "529a904149d3529b": [
-    "When the app connects to a computer through ",
-    ["product"],
-    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
-  ],
-  "ae81653f020635c8": "Envoyer les traces de connexion",
   "16f7045d6e848fd9": "Plantages au démarrage",
   "f10fcce752292110": "Reading crash log…",
   "02a6498aa557646c": "Aucun plantage au démarrage",
@@ -11175,7 +11168,6 @@
       "t": "s"
     }
   },
-  "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
   "303f9e0e53a6ce33": ["Actions pour ", ["environment"]],
   "380ac33a4ff9f22e": "Chargement des environnements",
   "5db99c0d6e154509": "Les connexions de cet appareil sont gérées dans les Paramètres.",
@@ -11336,16 +11328,8 @@
   },
   "464403aea87c6189": "Journal des plantages indisponible",
   "7464b878a45eda77": "Les plantages au démarrage ne sont enregistrés que dans les builds de l’App Store et de TestFlight.",
-  "b769ecfb64585798": "Rapports de plantage",
-  "dc7bb245682702c3": "Envoyer les rapports de plantage",
-  "e98d7b1583b5057c": [
-    "Quand l’app se connecte à un ordinateur via ",
-    ["product"],
-    ", elle envoie à l’équipe T3 Code la durée de chaque étape, le type d’erreur, un identifiant de cette session de l’app et la version de l’app. Les traces n’incluent jamais vos fils, prompts ni votre code."
-  ],
   "93eb8ae0bf209025": "Lecture du journal des plantages…",
   "4429ccae147b2b2f": "Collez le rapport dans une issue GitHub. Il contient la version de l’app, le message d’erreur JavaScript et la pile des composants. Les messages d’erreur peuvent citer des valeurs de l’app, relisez-le donc avant de le partager.",
-  "58df920ec2681250": "Quand l’app plante ou rencontre une erreur, elle envoie à l’équipe T3 Code le message d’erreur, la trace de pile, la version de l’app, ainsi que le modèle et la version du système de l’appareil. Chaque lancement envoie aussi les temps de démarrage. Les rapports portent un ID aléatoire propre à cette installation.",
   "1dd993097b000338": "Impossible d’afficher le diff",
   "9f5803fbf9c4c9f2": "Essayez de recharger la vue du diff.",
   "6303d25312581389": "Recharger le diff",
@@ -14336,5 +14320,33 @@
         "stopped": "Arrêt de la recherche d’outils T3"
       }
     ]
-  ]
+  ],
+  "dcc0fd24f848fc86": "Désactivée",
+  "990b6a78dc878559": "Minimale",
+  "d4c47b2921ebb786": "Complète",
+  "c3ec26b98af5243d": "Exemple de requête au niveau Minimale",
+  "e5a5bbbdd4fde03e": "Exemple de requête au niveau Complète",
+  "9119efe941b9fc8c": "Verrouillée",
+  "38b45c3faaa2f21d": ["Verrouillée par ", ["source"]],
+  "7f88501bdc37dd74": "Ancienne version",
+  "91918dfbe73ab070": "En pause jusqu’à la réponse de son shell de connexion",
+  "6cb68f069d92ec24": "Télémétrie",
+  "da747dbbf25cb77b": ["Non modifié : ", ["names"], "."],
+  "6cbc054cf15f1091": "Désactiver la télémétrie ?",
+  "c80d8d0fee52ffa6": ["Utiliser la télémétrie ", ["level"], " ?"],
+  "f9a8bf7a0e75f97a": ["S’applique à : ", ["names"], "."],
+  "9ac81b9e18f736d9": ["Envoyer aussi davantage depuis ", ["computer"]],
+  "0ee7299e06421f87": ["Utiliser ", ["level"]],
+  "cb9ab411ab6f722a": "Ce qui est envoyé",
+  "83e7ea0286bd21b9": "ce téléphone",
+  "2815d6b8322ab191": "non modifié",
+  "a7f25e148f5be820": "Ce que chaque niveau envoie",
+  "0c9a64ead7cc70d9": "Envoyer les données d’utilisation et les diagnostics",
+  "5f3039a039b10d25": ["La télémétrie complète s’applique immédiatement à ", ["names"], "."],
+  "e2b6688bb2fd43bb": "Export public de Theo",
+  "ab28de04b2e46e06": "Arrête les événements d’utilisation, les rapports d’erreur et de plantage, les diagnostics de connexion et les retours des agents. La télémétrie en attente est supprimée.",
+  "2e68ae05b0c7a9b3": "Envoie des événements d’utilisation avec des identifiants hachés, les fournisseurs, les modèles du catalogue et le nombre de jetons, ainsi que des diagnostics de connexion. Masque les noms des dépôts et des modèles personnalisés.",
+  "ff10758c8275086f": "Le niveau Complet ajoute les noms des modèles personnalisés, les rapports d’erreur et de performance et les noms des dépôts Git distants comme github.com/acme/app, même pour les dépôts privés.",
+  "23ab04030ff1775e": "Par défaut, T3 Code envoie des événements d’utilisation avec des identifiants hachés, des rapports de plantage et des diagnostics de connexion. Choisissez un niveau dans Réglages > À propos de T3 Code > Diagnostics.",
+  "354250bda04bf4d3": "Ce téléphone envoie aussi des rapports de plantage."
 }

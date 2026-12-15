@@ -13398,16 +13398,6 @@
   "e91952ce5869d80c": "jetzt",
   "216ab7514aea1d61": "Ohne Agenten starten",
   "3ea437f214bc0c1d": "Zurück",
-  "b089e0792d542bed": [
-    "T3 Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Datenschutzerklärung"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Siehe",
     " ",
@@ -23646,5 +23636,60 @@
         "stopped": "Durchsuchen von T3-Tools abgebrochen"
       }
     ]
+  ],
+  "da747dbbf25cb77b": ["Nicht geändert: ", ["names"], "."],
+  "a780192787ba0339": "Ausschalten",
+  "63d8ab81051a8bf2": "Datenschutz & Telemetrie",
+  "dcc0fd24f848fc86": "Aus",
+  "990b6a78dc878559": "Minimal",
+  "d4c47b2921ebb786": "Vollständig",
+  "c3ec26b98af5243d": "Beispielanfrage bei Minimal",
+  "e5a5bbbdd4fde03e": "Beispielanfrage bei Vollständig",
+  "38b45c3faaa2f21d": ["Gesperrt durch ", ["source"]],
+  "7f88501bdc37dd74": "Ältere Version",
+  "91918dfbe73ab070": "Pausiert, bis die Login-Shell antwortet",
+  "6cbc054cf15f1091": "Telemetrie ausschalten?",
+  "c80d8d0fee52ffa6": ["Telemetriestufe „", ["level"], "“ verwenden?"],
+  "f9a8bf7a0e75f97a": ["Gilt für: ", ["names"], "."],
+  "688280f8a1e75025": "Ausschalten",
+  "0ee7299e06421f87": ["„", ["level"], "“ verwenden"],
+  "2521a9e6a981eb30": "Telemetriestufe",
+  "5fbc215fa4304404": "Auch mehr senden von",
+  "6cb68f069d92ec24": "Telemetrie",
+  "5d54f2709400fd46": "datenschutz analyse nutzungsdaten tracking abmelden opt out diagnose absturzberichte aus minimal vollständig",
+  "ab28de04b2e46e06": "Stoppt Nutzungsereignisse, Fehler- und Absturzberichte, Verbindungsdiagnosen und Agentenfeedback. Ausstehende Telemetriedaten werden verworfen.",
+  "2e68ae05b0c7a9b3": "Sendet Nutzungsereignisse mit gehashten IDs, Anbietern, Katalogmodellen und Tokenzahlen sowie Verbindungsdiagnosen. Namen von Repositorys und eigenen Modellen bleiben verborgen.",
+  "ff10758c8275086f": "„Vollständig“ sendet zusätzlich Namen eigener Modelle, Fehler- und Leistungsberichte sowie Git-Remote-Namen wie github.com/acme/app, auch bei privaten Repositorys.",
+  "12b34c0409ab73fb": "Die Telemetrie ist auf diesem Gerät aus. Prüfe die Stufe jedes Computers in den Einstellungen.",
+  "ba54954593729784": [
+    "Standardmäßig sendet T3 Code Nutzungsereignisse mit gehashten IDs und Verbindungsdiagnosen. Siehe die",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Datenschutzerklärung"
+    },
+    "."
+  ],
+  "5f3039a039b10d25": ["„Vollständig“ gilt sofort für ", ["names"], "."],
+  "263df29d5a972fd7": "Theos öffentlicher Datenexport",
+  "c0cc570eb8f9defe": [
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Was jede Stufe sendet"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Theos öffentlicher Datenexport"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "Datenschutzerklärung"
+    }
   ]
 }

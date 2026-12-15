@@ -13037,16 +13037,6 @@
   "e91952ce5869d80c": "now",
   "216ab7514aea1d61": "Start without an agent",
   "3ea437f214bc0c1d": "Back",
-  "b089e0792d542bed": [
-    "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "privacy policy"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "See the",
     " ",
@@ -23271,5 +23261,60 @@
         "stopped": "Stopped searching T3 tools"
       }
     ]
+  ],
+  "da747dbbf25cb77b": ["Not changed: ", ["names"], "."],
+  "a780192787ba0339": "Turn off",
+  "63d8ab81051a8bf2": "Privacy & telemetry",
+  "dcc0fd24f848fc86": "Off",
+  "990b6a78dc878559": "Minimal",
+  "d4c47b2921ebb786": "Full",
+  "c3ec26b98af5243d": "Example request at Minimal",
+  "e5a5bbbdd4fde03e": "Example request at Full",
+  "38b45c3faaa2f21d": ["Locked by ", ["source"]],
+  "7f88501bdc37dd74": "Older version",
+  "91918dfbe73ab070": "Paused until its login shell answers",
+  "6cbc054cf15f1091": "Turn telemetry off?",
+  "c80d8d0fee52ffa6": ["Use ", ["level"], " telemetry?"],
+  "f9a8bf7a0e75f97a": ["Applies to: ", ["names"], "."],
+  "688280f8a1e75025": "Turn off",
+  "0ee7299e06421f87": ["Use ", ["level"]],
+  "2521a9e6a981eb30": "Telemetry level",
+  "5fbc215fa4304404": "Also send more from",
+  "6cb68f069d92ec24": "Telemetry",
+  "5d54f2709400fd46": "privacy analytics usage data tracking opt out diagnostics crash reports off minimal full",
+  "ab28de04b2e46e06": "Stops usage events, error and crash reports, connection diagnostics and agent feedback. Queued telemetry is dropped.",
+  "2e68ae05b0c7a9b3": "Sends usage events with hashed IDs, providers, catalog models and token counts, plus connection diagnostics. Hides repository and custom model names.",
+  "ff10758c8275086f": "Full adds custom model names, error and performance reports, and Git remote names like github.com/acme/app, even for private repositories.",
+  "12b34c0409ab73fb": "Telemetry is off on this device. Check each computer’s level in Settings.",
+  "ba54954593729784": [
+    "By default, T3 Code sends usage events with hashed IDs and connection diagnostics. See the",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "privacy policy"
+    },
+    "."
+  ],
+  "5f3039a039b10d25": ["Full takes effect immediately on ", ["names"], "."],
+  "263df29d5a972fd7": "Theo’s public export",
+  "c0cc570eb8f9defe": [
+    {
+      "t": "a",
+      "i": 1,
+      "c": "What each level sends"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Theo’s public export"
+    },
+    " · ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "Privacy policy"
+    }
   ]
 }

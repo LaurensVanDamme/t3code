@@ -16,10 +16,7 @@ import { useRemoteConnections } from "../../state/use-remote-environment-registr
 import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { splitEnvironmentSections } from "../connection/environmentSections";
 import { useConnectionController } from "../connection/useConnectionController";
-import {
-  ConnectionTracesSwitch,
-  connectionTracesAvailable,
-} from "../observability/ConnectionTracesSwitch";
+import { TelemetryOnboardingSwitch } from "../observability/TelemetryLevelSection";
 import { optOutOfConnectOnboarding } from "./connectOnboardingOptOut";
 import { hasCloudPublicConfig } from "./publicConfig";
 
@@ -103,13 +100,11 @@ function ConfiguredConnectOnboardingRouteScreen() {
           </View>
         )}
 
-        {isSignedIn && connectionTracesAvailable ? (
+        {isSignedIn ? (
           <View collapsable={false} className="gap-2">
-            <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
-              <ConnectionTracesSwitch />
-            </View>
+            <TelemetryOnboardingSwitch />
             <Text className="px-2 text-sm leading-normal text-foreground-muted">
-              {gt`Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.`}
+              {gt`By default, T3 Code sends usage events with hashed IDs, crash reports and connection diagnostics. Choose a level in Settings > About T3 Code > Diagnostics.`}
             </Text>
           </View>
         ) : null}

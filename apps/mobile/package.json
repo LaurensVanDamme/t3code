@@ -186,7 +186,9 @@
         "expo-camera",
         "expo-video",
         "expo-network",
-        "expo-sharing"
+        "expo-sharing",
+        "expo-observe",
+        "expo-app-metrics"
       ],
       "ios": {
         "exclude": [

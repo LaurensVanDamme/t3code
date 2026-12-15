@@ -21,6 +21,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -282,6 +283,8 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
+    // When each open provider turn first produced reasoning, a plan or text, for `ttftMs`.
+    const firstOutputAt = new Map<string, number>();
 
     const makeDomainEvent =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -732,7 +735,21 @@ export const layer: Layer.Layer<
                   nodeId: input.event.message.nodeId,
                 }),
               ];
-            case "turn_item.updated":
+            case "turn_item.updated": {
+              const { type, providerTurnId } = input.event.turnItem;
+              const outputKey = `${input.providerInstanceId}:${providerTurnId}`;
+              if (
+                providerTurnId != null &&
+                (type === "assistant_message" ||
+                  type === "reasoning" ||
+                  type === "proposed_plan") &&
+                !firstOutputAt.has(outputKey)
+              ) {
+                firstOutputAt.set(outputKey, yield* Clock.currentTimeMillis);
+                if (firstOutputAt.size > 4096) {
+                  firstOutputAt.delete(firstOutputAt.keys().next().value!);
+                }
+              }
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
@@ -744,6 +761,7 @@ export const layer: Layer.Layer<
                   nodeId: input.event.turnItem.nodeId,
                 }),
               ];
+            }
             case "runtime_request.updated":
               return [
                 yield* makeDomainEvent(input, {
@@ -1071,9 +1089,19 @@ export const layer: Layer.Layer<
                     const oldest = completedTurnAnalytics.values().next().value;
                     if (oldest !== undefined) completedTurnAnalytics.delete(oldest);
                   }
+                  const outputAt = firstOutputAt.get(key);
+                  firstOutputAt.delete(key);
                   yield* analytics.turnCompleted({
                     driver: input.event.driver,
                     providerTurn,
+                    ...(outputAt === undefined || providerTurn.startedAt === null
+                      ? {}
+                      : {
+                          ttftMs: Math.max(
+                            0,
+                            outputAt - DateTime.toEpochMillis(providerTurn.startedAt),
+                          ),
+                        }),
                     ...(input.analyticsContext === undefined
                       ? {}
                       : { context: input.analyticsContext }),

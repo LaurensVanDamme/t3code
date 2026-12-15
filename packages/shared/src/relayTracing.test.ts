@@ -11,6 +11,7 @@ import { vi } from "vite-plus/test";
 
 import {
   layer,
+  makeConsent,
   nonInterferingTracer,
   RelayClientTracer,
   withLocalTracing,
@@ -95,9 +96,16 @@ describe("nonInterferingTracer", () => {
   );
 });
 
-it.effect.each([true, false])("filters relay exports at flush (%s)", (enabledAtFlush) => {
+// A span queued before an opt-out never leaves, also when consent returns before the flush.
+it.effect.each([
+  { afterSpan: ["on"], sends: 1 },
+  { afterSpan: ["off"], sends: 0 },
+  { afterSpan: ["off", "on"], sends: 0 },
+] as const)("sends queued relay spans only inside their consent interval (%o)", (scenario) => {
   const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
   let enabled = true;
+  const consent = makeConsent(() => enabled);
+  const enabledAtFlush = scenario.sends === 1;
   return Effect.logWarning("private error detail").pipe(
     Effect.withSpan("relay.request", {
       attributes: {
@@ -109,13 +117,20 @@ it.effect.each([true, false])("filters relay exports at flush (%s)", (enabledAtF
       },
     }),
     withRelayClientTracing,
-    Effect.andThen(Effect.sync(() => (enabled = enabledAtFlush))),
+    Effect.andThen(
+      Effect.sync(() => {
+        for (const change of scenario.afterSpan) {
+          enabled = change === "on";
+          consent.update();
+        }
+      }),
+    ),
     Layer.effectDiscard,
     Layer.provide(
       layer(
         { tracesUrl: "https://traces.example.com", tracesDataset: "relay", tracesToken: "token" },
         { serviceName: "t3code-test", runtime: "node", serviceInstanceId: "id", client: "test" },
-        { isEnabled: () => enabled },
+        { consent },
       ),
     ),
     Layer.provide(FetchHttpClient.layer),
@@ -129,7 +144,7 @@ it.effect.each([true, false])("filters relay exports at flush (%s)", (enabledAtF
     Effect.scoped,
     Effect.andThen(
       Effect.sync(() => {
-        expect(fetchFn).toHaveBeenCalledTimes(Number(enabledAtFlush));
+        expect(fetchFn).toHaveBeenCalledTimes(scenario.sends);
         if (!enabledAtFlush) return;
         const sent = new TextDecoder().decode(fetchFn.mock.calls[0]?.[1]?.body as Uint8Array);
         expect(sent).toContain("/api/threads");

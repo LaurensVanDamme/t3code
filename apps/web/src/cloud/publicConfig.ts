@@ -2,6 +2,8 @@ import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
 } from "@t3tools/shared/relayAuth";
+import type { TelemetryTier } from "@t3tools/contracts";
+import { makeConsent } from "@t3tools/shared/relayTracing";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
@@ -76,9 +78,28 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
 let desktopRelayTelemetry: boolean | null = null;
 let serverRelayTelemetry: boolean | null = null;
 
+// This device's telemetry choice. Unknown until it loads, and nothing is sent until then.
+let clientTelemetryTier: TelemetryTier | null = null;
+
+/** Relay traces need this device's choice and the permission of its server or desktop shell. */
+export const relayTracingConsent = makeConsent(
+  () =>
+    clientTelemetryTier !== null &&
+    clientTelemetryTier !== "off" &&
+    relayTelemetryEnabled() === true,
+);
+
 export function setServerRelayTelemetry(allowed: boolean | null): void {
   serverRelayTelemetry = allowed;
+  relayTracingConsent.update();
 }
+
+export function setClientTelemetryTier(tier: TelemetryTier | null): void {
+  clientTelemetryTier = tier;
+  relayTracingConsent.update();
+}
+
+export const getClientTelemetryTier = () => clientTelemetryTier;
 
 export function relayTelemetryEnabled(): boolean | null {
   if (typeof window === "undefined") return true;

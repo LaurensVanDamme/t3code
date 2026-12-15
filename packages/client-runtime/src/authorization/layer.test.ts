@@ -230,6 +230,10 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
         Layer.succeed(ClientCapabilities.RelayDeviceIdentity, {
           deviceId: Effect.succeedSome("device-1"),
         }),
+        Layer.succeed(ClientCapabilities.AnalyticsDevice, {
+          enabled: () => true,
+          id: Effect.succeedNone,
+        }),
         Layer.succeed(TokenStore.RemoteDpopAccessTokenStore, tokenStore),
         ConnectionCredentialStore.layerMemory(input.credentials),
         Layer.succeed(

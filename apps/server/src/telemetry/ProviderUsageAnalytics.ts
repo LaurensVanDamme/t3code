@@ -10,6 +10,7 @@ import type {
   OrchestrationV2CreationSource,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RunAttempt,
+  ProjectId,
   ProviderInteractionMode,
   RunId,
   RuntimeMode,
@@ -19,14 +20,18 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
+import { scrubModelId } from "@t3tools/shared/telemetryScrub";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
-import { modelLabel } from "./ProviderDimensions.ts";
+import { acpAgentId, modelLabel, repositoryProperties } from "./ProviderDimensions.ts";
 
 // Bump when a field changes meaning, so reports can split old and new rows.
 const REPORT_VERSION = 2;
@@ -51,6 +56,8 @@ export type ProviderTurnSegment =
 
 export interface ProviderTurnAnalyticsContext {
   readonly runId?: RunId;
+  /** Looks up the Git remote that Full telemetry reports. */
+  readonly projectId?: ProjectId;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
@@ -63,6 +70,8 @@ export interface ProviderTurnReport {
   readonly driver: string;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   readonly context?: ProviderTurnAnalyticsContext;
+  /** Time to the turn's first output of any kind: reasoning, a plan or text. */
+  readonly ttftMs?: number;
 }
 
 export interface RunSettledReport {
@@ -71,6 +80,8 @@ export interface RunSettledReport {
   readonly completedAt: DateTime.Utc;
   // Run-owned children were still open when the run settled; their later turns are not added.
   readonly childrenRunning: boolean;
+  /** The closed failure class of a failed run. */
+  readonly failureClass?: string;
 }
 
 type Properties = Readonly<Record<string, unknown>>;
@@ -138,7 +149,12 @@ function modelObservation(
   if (distinct.size === 0 || models.some((entry) => entry === undefined || entry.length === 0)) {
     return {};
   }
-  return defined({ mixedModels: false, observedModel: label([...distinct][0]!) });
+  const observed = [...distinct][0]!;
+  return defined({
+    mixedModels: false,
+    observedModel: label(observed),
+    observedRawModel: scrubModelId(observed),
+  });
 }
 
 function selectionProperties(
@@ -148,6 +164,8 @@ function selectionProperties(
   const selection = context?.modelSelection;
   return defined({
     model: selection === undefined ? undefined : label(selection.model),
+    // Full only, like every raw model: `eventProjection.ts` drops it at Minimal.
+    rawModel: selection === undefined ? undefined : scrubModelId(selection.model),
     effort: selection === undefined ? undefined : selectedEffort(selection),
     serviceTier: selection === undefined ? undefined : selectedServiceTier(selection),
     runtimeMode: context?.runtimeMode,
@@ -194,6 +212,7 @@ export function providerTurnProperties(
     ...modelObservation([usage?.models], label),
     segment: context?.segment,
     childKind: childKind(context),
+    ttftMs: report.ttftMs,
     durationMs:
       providerTurn.startedAt && providerTurn.completedAt
         ? Math.max(
@@ -297,6 +316,12 @@ class RequestUsageLedger {
     });
   }
 
+  /** The open run's driver and context, read before `settle` closes it. */
+  peek(runId: RunId) {
+    const entry = this.open.get(runId);
+    return { driver: entry?.driver, context: entry?.context };
+  }
+
   settle(report: RunSettledReport, labeler: ModelLabeler): Properties | undefined {
     if (this.settled.has(report.runId)) return undefined;
     this.settled.add(report.runId);
@@ -396,6 +421,34 @@ export class ProviderTurnAnalytics extends Context.Reference<{
   }),
 }) {}
 
+/** Read only the cached Git remote for Full. Dispatch and provider reports use the same lookup. */
+export const makeRepositoryProperties = Effect.fn("Analytics.makeRepositoryProperties")(
+  function* () {
+    const analytics = yield* AnalyticsService.AnalyticsService;
+    const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+    const enrichment = yield* Effect.serviceOption(
+      ProjectEnrichmentService.ProjectEnrichmentService,
+    );
+    return Effect.fn("Analytics.repositoryProperties")(function* (
+      projectId: ProjectId | null | undefined,
+    ) {
+      if (
+        projectId == null ||
+        Option.isNone(projectStore) ||
+        Option.isNone(enrichment) ||
+        (yield* analytics.status).effectiveTier !== "full"
+      )
+        return {};
+      const project = yield* projectStore.value
+        .getShell(projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isNone(project)) return {};
+      const cached = yield* enrichment.value.peek(project.value.workspaceRoot);
+      return repositoryProperties(cached.repositoryIdentity);
+    });
+  },
+);
+
 export const layer = Layer.effect(
   ProviderTurnAnalytics,
   Effect.gen(function* () {
@@ -408,21 +461,47 @@ export const layer = Layer.effect(
         (driver, model) =>
           modelLabel(providers, driver, model),
     );
+    const repositoryPropsFor = yield* makeRepositoryProperties();
+    const fullProperties = Effect.fn("ProviderTurnAnalytics.fullProperties")(function* (
+      context: ProviderTurnAnalyticsContext | undefined,
+    ) {
+      if (context === undefined || (yield* analytics.status).effectiveTier !== "full") return {};
+      const provider = (yield* registry.getProviders).find(
+        (candidate) => candidate.instanceId === context.modelSelection.instanceId,
+      );
+      return defined({
+        providerAuthKind: provider?.auth.type,
+        acpAgentId: acpAgentId(provider),
+        ...(yield* repositoryPropsFor(context.projectId)),
+      });
+    });
     return {
       runStarted: Effect.fn("ProviderTurnAnalytics.runStarted")((input) =>
         Effect.sync(() => ledger.start(input.runId, input.driver, input.context)),
       ),
       turnCompleted: Effect.fn("ProviderTurnAnalytics.turnCompleted")(function* (report) {
         ledger.add(report);
-        yield* analytics.record(
-          "provider.turn.completed",
-          providerTurnProperties(report, yield* labeler),
-        );
+        yield* analytics.record("provider.turn.completed", {
+          ...providerTurnProperties(report, yield* labeler),
+          ...(yield* fullProperties(report.context)),
+        });
       }),
       runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
+        const { driver, context } = ledger.peek(report.runId);
         const properties = ledger.settle(report, yield* labeler);
-        if (properties !== undefined) {
-          yield* analytics.record("provider.request.completed", properties);
+        if (properties === undefined) return;
+        yield* analytics.record("provider.request.completed", {
+          ...properties,
+          ...(yield* fullProperties(context)),
+        });
+        if (report.status === "failed") {
+          yield* analytics.recordError({
+            runtime: "server",
+            source: "provider.run",
+            errorTag: report.failureClass ?? "ProviderRunFailed",
+            provider: driver,
+            rawModel: context?.modelSelection.model,
+          });
         }
       }),
     };

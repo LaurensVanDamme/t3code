@@ -1,0 +1,537 @@
+diff --git a/android/src/main/java/expo/modules/observe/Event.kt b/android/src/main/java/expo/modules/observe/Event.kt
+index 095d5c310496b41a7c14e450b99af11cced3542e..fb1c2d81669709210f5bd82889ad9186d3bdbf7d 100644
+--- a/android/src/main/java/expo/modules/observe/Event.kt
++++ b/android/src/main/java/expo/modules/observe/Event.kt
+@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
+ import kotlinx.serialization.builtins.MapSerializer
+ import kotlinx.serialization.builtins.serializer
+ import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonElement
+ import kotlinx.serialization.json.JsonObject
+ import kotlinx.serialization.json.JsonPrimitive
+ 
+@@ -135,13 +136,31 @@ data class LogEvent(
+         name = log.name,
+         body = log.body,
+         severity = log.severity,
+-        attributes = JsonObject(attributes.orEmpty() + ("expo.in_sample_rate" to JsonPrimitive(inSampleRate))),
++        attributes = JsonObject(
++          withoutErrorText(attributes.orEmpty(), log.name) + ("expo.in_sample_rate" to JsonPrimitive(inSampleRate))
++        ),
+         droppedAttributesCount = log.droppedAttributesCount
+       )
+     }
+   }
+ }
+ 
++/** T3 Code: errors leave with a short type, codes, native frames and JS frame locations only. */
++internal fun withoutErrorText(attributes: Map<String, JsonElement>, logName: String): Map<String, JsonElement> {
++  val text = { key: String -> (attributes[key] as? JsonPrimitive)?.takeIf { it.isString }?.content }
++  val type = JsonPrimitive(safeErrorType(text("exception.type")))
++  return buildMap {
++    putAll(attributes)
++    FREE_TEXT_ERROR_ATTRIBUTES.forEach(::remove)
++    if (containsKey("exception.type")) put("exception.type", type)
++    if (containsKey("exception.message")) put("exception.message", type)
++    if (logName == "js.exception") {
++      val frames = text("exception.stacktrace")?.let(::jsStackLocations)
++      if (frames == null) remove("exception.stacktrace") else put("exception.stacktrace", JsonPrimitive(frames))
++    }
++  }
++}
++
+ @Serializable
+ data class Event(
+   val metadata: Metadata,
+diff --git a/android/src/main/java/expo/modules/observe/ObservabilityManager.kt b/android/src/main/java/expo/modules/observe/ObservabilityManager.kt
+index c6c4f6e81a51173fbb07b304ef57cfb0d452a175..e29635f3dc5289563eb6a2c77418e31b7309ec85 100644
+--- a/android/src/main/java/expo/modules/observe/ObservabilityManager.kt
++++ b/android/src/main/java/expo/modules/observe/ObservabilityManager.kt
+@@ -3,6 +3,7 @@ package expo.modules.observe
+ import android.content.Context
+ import android.util.Log
+ import expo.modules.easclient.EASClientID
++import expo.modules.appmetrics.storage.Session
+ import expo.modules.appmetrics.storage.SessionManager
+ import expo.modules.appmetrics.storage.Span
+ import expo.modules.appmetrics.utils.TimeUtils
+@@ -130,6 +131,9 @@ class BaseObservabilityManager(
+   )
+ 
+   suspend fun dispatchUnsentMetrics(): Unit = metricsDispatchMutex.withLock {
++    if (!launchConfirmed()) {
++      return
++    }
+     if (retryGateBlocks(metricsRetryGate, "metrics")) {
+       return
+     }
+@@ -146,7 +150,7 @@ class BaseObservabilityManager(
+ 
+     var cursor = ObservePreferences.getLastDispatchedMetricId(context)
+     var chunkSize = dispatchChunkSize
+-    while (currentCoroutineContext().isActive) {
++    while (currentCoroutineContext().isActive && launchConfirmed()) {
+       val metrics = sessionManager.getMetrics(cursor, chunkSize)
+       chunkSize = dispatchChunkSize
+       if (metrics.isEmpty()) {
+@@ -155,7 +159,7 @@ class BaseObservabilityManager(
+ 
+       val highestId = metrics.last().id
+       val metricsBySessionId = metrics.groupBy { it.sessionId }
+-      val sessions = sessionManager.getSessions(metricsBySessionId.keys).associateBy { it.id }
++      val sessions = sessionManager.getSessions(metricsBySessionId.keys).withConsent().associateBy { it.id }
+       val events = metricsBySessionId.mapNotNull { (sessionId, sessionMetrics) ->
+         sessions[sessionId]?.let { session ->
+           Event(
+@@ -210,6 +214,9 @@ class BaseObservabilityManager(
+    * a logs failure doesn't affect the metrics cursor and vice versa.
+    */
+   suspend fun dispatchUnsentLogs(): Unit = logsDispatchMutex.withLock {
++    if (!launchConfirmed()) {
++      return
++    }
+     if (retryGateBlocks(logsRetryGate, "logs")) {
+       return
+     }
+@@ -229,7 +236,7 @@ class BaseObservabilityManager(
+ 
+     var cursor = ObservePreferences.getLastDispatchedLogId(context)
+     var chunkSize = dispatchChunkSize
+-    while (currentCoroutineContext().isActive) {
++    while (currentCoroutineContext().isActive && launchConfirmed()) {
+       val logs = sessionManager.getLogs(cursor, chunkSize)
+       chunkSize = dispatchChunkSize
+       if (logs.isEmpty()) {
+@@ -243,7 +250,7 @@ class BaseObservabilityManager(
+         logs.filter { it.name in ERROR_LOG_NAMES }
+       }
+       val logsBySessionId = sampledLogs.groupBy { it.sessionId }
+-      val sessions = sessionManager.getSessions(logsBySessionId.keys).associateBy { it.id }
++      val sessions = sessionManager.getSessions(logsBySessionId.keys).withConsent().associateBy { it.id }
+       val events = logsBySessionId.mapNotNull { (sessionId, sessionLogs) ->
+         sessions[sessionId]?.let { session ->
+           Event(
+@@ -303,6 +310,9 @@ class BaseObservabilityManager(
+    * server's per-request span limit.
+    */
+   suspend fun dispatchUnsentSpans(): Unit = spansDispatchMutex.withLock {
++    if (!launchConfirmed()) {
++      return
++    }
+     if (retryGateBlocks(spansRetryGate, "spans")) {
+       return
+     }
+@@ -320,7 +330,7 @@ class BaseObservabilityManager(
+     // chunk.
+     var readCursor = -1L
+     val chunks = ArrayDeque<List<Span>>()
+-    while (currentCoroutineContext().isActive) {
++    while (currentCoroutineContext().isActive && launchConfirmed()) {
+       if (chunks.isEmpty()) {
+         val nextChunk = sessionManager.getSpans(readCursor, MAX_SPANS_PER_REQUEST)
+         if (nextChunk.isEmpty()) {
+@@ -333,7 +343,7 @@ class BaseObservabilityManager(
+       val spansBySessionId = chunk.groupBy { it.sessionId }
+       // Batched because an offline backlog spans many sessions, and each halving retry would
+       // otherwise re-run every lookup.
+-      val sessions = sessionManager.getSessions(spansBySessionId.keys).associateBy { it.id }
++      val sessions = sessionManager.getSessions(spansBySessionId.keys).withConsent().associateBy { it.id }
+       val batches = spansBySessionId.mapNotNull { (sessionId, spans) ->
+         // Spans whose session row no longer exists are skipped, because their rows are about to be
+         // deleted below anyway.
+@@ -379,6 +389,19 @@ class BaseObservabilityManager(
+     }
+   }
+ 
++  /**
++   * T3 Code: nothing is read, sent or skipped until this process turned sending on, see
++   * `LaunchConsent`. Checked per batch too, so turning sending off stops a running dispatch.
++   */
++  private fun launchConfirmed(): Boolean =
++    ObservePreferences.getConfig(context)?.sessionConsent?.allows(LaunchConsent.sessionId) == true
++
++  /** T3 Code: rows of sessions without consent are skipped, and callers advance past them as if sent. */
++  private fun List<Session>.withConsent(): List<Session> {
++    val consent = ObservePreferences.getConfig(context)?.sessionConsent ?: return emptyList()
++    return filter { consent.allows(it.id) }
++  }
++
+   private fun isInSample(rate: Double?): Boolean {
+     rate ?: return true
+     val clamped = rate.coerceIn(0.0, 1.0)
+diff --git a/android/src/main/java/expo/modules/observe/ObserveModule.kt b/android/src/main/java/expo/modules/observe/ObserveModule.kt
+index f6fd70eb1f6492a85287c3957b5fcb93f6a34f62..2eb58b190e6d1198cdc2725f9481aac4a2af0904 100644
+--- a/android/src/main/java/expo/modules/observe/ObserveModule.kt
++++ b/android/src/main/java/expo/modules/observe/ObserveModule.kt
+@@ -20,7 +20,9 @@ class Config(
+   @Field val dispatchInDebug: Boolean? = null,
+   @Field val sampleRate: Double? = null,
+   @Field val errorSampleRate: Double? = null,
+-  @Field val integrations: Map<String, Any?>? = null
++  @Field val integrations: Map<String, Any?>? = null,
++  /** T3 Code: the main session this call turns sending on or off in. Set by the patched JS `configure`. */
++  @Field val consentSessionId: String? = null
+ ) : Record
+ 
+ @OptimizedRecord
+@@ -71,13 +73,17 @@ class ObserveModule : Module() {
+       }
+ 
+       Function("configure") { config: Config ->
++        val sessionConsent = (ObservePreferences.getConfig(context)?.sessionConsent ?: SessionConsent())
++          .applying(config.dispatchingEnabled, config.consentSessionId)
++        LaunchConsent.sessionId = config.consentSessionId?.takeIf(sessionConsent::allows)
+         ObservePreferences.setConfig(
+           context,
+           PersistedConfig(
+             dispatchingEnabled = config.dispatchingEnabled,
+             dispatchInDebug = config.dispatchInDebug,
+             sampleRate = config.sampleRate,
+-            errorSampleRate = config.errorSampleRate
++            errorSampleRate = config.errorSampleRate,
++            sessionConsent = sessionConsent
+           )
+         )
+         // Environment falls back to the bundle default (set on JS package import) so an
+diff --git a/android/src/main/java/expo/modules/observe/ObservePreferences.kt b/android/src/main/java/expo/modules/observe/ObservePreferences.kt
+index 20124ea6c128d38b8e0daaabd55ecd63cf813e9a..1420342db31e38ac434e2942346326100e032dae 100644
+--- a/android/src/main/java/expo/modules/observe/ObservePreferences.kt
++++ b/android/src/main/java/expo/modules/observe/ObservePreferences.kt
+@@ -19,7 +19,9 @@ data class PersistedConfig(
+   val dispatchingEnabled: Boolean? = null,
+   val dispatchInDebug: Boolean? = null,
+   val sampleRate: Double? = null,
+-  val errorSampleRate: Double? = null
++  val errorSampleRate: Double? = null,
++  /** T3 Code: kept across `configure` calls, see `SessionConsent`. */
++  val sessionConsent: SessionConsent? = null
+ )
+ 
+ /**
+diff --git a/android/src/main/java/expo/modules/observe/T3Consent.kt b/android/src/main/java/expo/modules/observe/T3Consent.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac4a6eac64bf371ccbfd7031c0610ea7cfb88c82
+--- /dev/null
++++ b/android/src/main/java/expo/modules/observe/T3Consent.kt
+@@ -0,0 +1,83 @@
++// T3 Code: consent and error text rules added by our patch. No Android or Expo imports, so the
++// file compiles and runs on its own in tests.
++package expo.modules.observe
++
++import kotlinx.serialization.Serializable
++
++/**
++ * Which sessions may send. A session sends only after the app turned sending on in that same
++ * session, and only while it was never turned off in it. Turning sending off forgets every
++ * session, so no stored row can leave later. No clock is involved.
++ */
++@Serializable
++data class SessionConsent(
++  val consented: List<String> = emptyList(),
++  /** The session that last turned sending off. It stays excluded, also after a JS reload. */
++  val denied: String? = null
++) {
++  /** Applies one `configure` call made in `sessionId`. */
++  fun applying(dispatchingEnabled: Boolean?, sessionId: String?): SessionConsent =
++    when (dispatchingEnabled) {
++      false -> SessionConsent(denied = sessionId ?: denied)
++      true ->
++        if (sessionId == null || sessionId == denied || sessionId in consented) {
++          this
++        } else {
++          copy(consented = (consented + sessionId).takeLast(MAX_SESSIONS))
++        }
++      null -> this
++    }
++
++  fun allows(sessionId: String?): Boolean = sessionId != null && sessionId in consented
++
++  companion object {
++    /** Enough sessions for an offline backlog. Rows of older sessions are dropped. */
++    const val MAX_SESSIONS = 32
++  }
++}
++
++/**
++ * The session in which this process turned sending on, if any. Dispatch runs only while that
++ * session is still allowed, so nothing leaves before this launch reads its setting, and a
++ * background worker in a process the app never configured sends nothing.
++ */
++object LaunchConsent {
++  @Volatile
++  var sessionId: String? = null
++}
++
++/** Fields that can hold any text: messages, OS termination text, paths, React component stacks. */
++val FREE_TEXT_ERROR_ATTRIBUTES = listOf(
++  "expo.crash.objc_exception_message",
++  "expo.crash.termination_reason",
++  "expo.crash.virtual_memory_region",
++  "expo.error.component_stack"
++)
++
++private val ERROR_TYPE = Regex("[A-Za-z_$][A-Za-z0-9_$.]{0,79}")
++private val JS_FRAME_LOCATION =
++  Regex("""(?:address at )?(?:[^\s?]*/)?([A-Za-z0-9_.-]{1,80})(?:\?\S*)?:(\d{1,9}):(\d{1,9})""")
++private const val MAX_JS_FRAMES = 50
++
++/** An identifier such as `TypeError` or `java.lang.IllegalStateException`, else `Error`. */
++fun safeErrorType(type: String?): String = type?.takeIf { ERROR_TYPE.matches(it) } ?: "Error"
++
++/**
++ * The frames of a JS stack as `at <file>:<line>:<column>` lines, or null when it has none. Only
++ * the frame lines at the end of the stack are read, so the message above them is never kept, and
++ * each frame keeps its file name and position only: no function name, directory or query.
++ */
++fun jsStackLocations(stacktrace: String): String? =
++  stacktrace.lines()
++    .map { it.trim() }
++    .takeLastWhile { it.startsWith("at ") }
++    .mapNotNull { line ->
++      val frame = line.removePrefix("at ").trim()
++      val location = if (frame.endsWith(")")) frame.substringAfterLast('(').dropLast(1) else frame
++      JS_FRAME_LOCATION.matchEntire(location)?.destructured?.let { (file, row, column) ->
++        "at $file:$row:$column"
++      }
++    }
++    .take(MAX_JS_FRAMES)
++    .joinToString("\n")
++    .ifEmpty { null }
+diff --git a/build/module.js b/build/module.js
+index 2e4303d8fb53f38d532ff99168ae5651365f1646..9b16216e0be741737557d6c92378b91288164b7e 100644
+--- a/build/module.js
++++ b/build/module.js
+@@ -84,7 +84,11 @@ const Observe = new Proxy(native, {
+                     disableReanimatedIntegration();
+                 }
+                 warnIfErrorSampleRateIsLower(config);
+-                return target.configure(config);
++                // T3 Code: every call turns sending on or off for this main session (see SessionConsent).
++                return target.configure({
++                    ...config,
++                    consentSessionId: AppMetrics.getMainSession().id
++                });
+             };
+         }
+         if (prop === 'reportError') {
+diff --git a/ios/Observability.swift b/ios/Observability.swift
+index dc54621bcde10bf14c24fe50bd2668c31bd6fa23..93ca1fca22ac9cf826168ec9acb9fe6dc17bb933 100644
+--- a/ios/Observability.swift
++++ b/ios/Observability.swift
+@@ -9,6 +9,10 @@ internal struct ObservabilityManager {
+   private static var logsEndpointUrl: URL? = nil
+   private static var tracesEndpointUrl: URL? = nil
+   private static var projectId: String? = nil
++  /// T3 Code: the session in which this process turned sending on, if any. Set by `configure`.
++  /// Dispatch runs only while it is still allowed, so nothing leaves before this launch reads
++  /// its setting.
++  internal static var launchSessionId: String? = nil
+ 
+   /// Maximum spans per request accepted by the ingestion endpoint; it rejects everything past
+   /// this count within one POST, so larger backlogs are sent as sequential chunks.
+@@ -38,6 +42,10 @@ internal struct ObservabilityManager {
+ 
+   internal static func dispatch() async {
+     await serializer.run {
++      // T3 Code: nothing is read, sent or skipped until this process turned sending on.
++      guard ObserveUserDefaults.config?.sessionConsent?.allows(Self.launchSessionId) == true else {
++        return
++      }
+       // Per-signal gates are checked inside `dispatchMetrics` / `dispatchLogs` /
+       // `dispatchTraces` rather than here, so a backoff on one endpoint doesn't suppress the
+       // others' traffic.
+@@ -328,7 +336,14 @@ internal struct ObservabilityManager {
+     transform: (SessionRow, [Row]) -> T?
+   ) throws -> [T] {
+     let rowsBySession = Dictionary(grouping: rows, by: sessionId)
++    // T3 Code: rows of sessions without consent are skipped, and callers advance past them as if
++    // sent. Throwing keeps the rows, so turning sending off stops a running dispatch.
++    let consent = ObserveUserDefaults.config?.sessionConsent ?? SessionConsent()
++    guard consent.allows(launchSessionId) else {
++      throw LaunchNotConfirmed()
++    }
+     let sessions = try AppMetrics.getSessions(ids: Array(rowsBySession.keys))
++      .filter { consent.allows($0.id) }
+     return sessions.compactMap { session in
+       guard let sessionRows = rowsBySession[session.id] else {
+         return nil
+diff --git a/ios/ObserveModule.swift b/ios/ObserveModule.swift
+index 35a0766c3d2c4bded57ce0e154ffa86f8e3e05eb..8d47a1ded2a735a8c0f51898531c621c8dfa747a 100644
+--- a/ios/ObserveModule.swift
++++ b/ios/ObserveModule.swift
+@@ -13,6 +13,8 @@ internal struct Config: Record {
+   @Field var sampleRate: Double?
+   @Field var errorSampleRate: Double?
+   @Field var integrations: [String: Any]?
++  /// T3 Code: the main session this call turns sending on or off in. Set by the patched JS `configure`.
++  @Field var consentSessionId: String?
+ }
+ 
+ internal struct BundleDefaults: Record {
+@@ -48,12 +50,18 @@ public final class ObserveModule: Module {
+     Function("configure") { (config: Config) in
+       AppMetricsActor.isolated {
+         // Each call to `configure(...)` is a full replacement: absent fields reset prior values.
++        let sessionConsent = (ObserveUserDefaults.config?.sessionConsent ?? SessionConsent())
++          .applying(dispatchingEnabled: config.dispatchingEnabled, sessionId: config.consentSessionId)
++        ObservabilityManager.launchSessionId = config.consentSessionId.flatMap {
++          sessionConsent.allows($0) ? $0 : nil
++        }
+         ObserveUserDefaults.setConfig(
+           PersistedConfig(
+             dispatchingEnabled: config.dispatchingEnabled,
+             dispatchInDebug: config.dispatchInDebug,
+             sampleRate: config.sampleRate,
+-            errorSampleRate: config.errorSampleRate
++            errorSampleRate: config.errorSampleRate,
++            sessionConsent: sessionConsent
+           )
+         )
+         let resolvedEnvironment = config.environment ?? ObserveUserDefaults.bundleDefaults?.environment
+diff --git a/ios/ObserveUserDefaults.swift b/ios/ObserveUserDefaults.swift
+index cdfb9f6a7d25174a1cfcfdf596f16498175d3a72..9a6bee50b0b49ae8f9fc3af5c02d3f89da7eeecb 100644
+--- a/ios/ObserveUserDefaults.swift
++++ b/ios/ObserveUserDefaults.swift
+@@ -8,6 +8,8 @@ internal struct PersistedConfig: Codable {
+   var dispatchInDebug: Bool?
+   var sampleRate: Double?
+   var errorSampleRate: Double?
++  /// T3 Code: kept across `configure` calls, see `SessionConsent`.
++  var sessionConsent: SessionConsent?
+ }
+ 
+ /// Bundle-derived facts pushed from the JS layer at package import time.
+diff --git a/ios/OpenTelemetry.swift b/ios/OpenTelemetry.swift
+index e781137b1db75bdf986fcec6e407ad8da3a9a9af..9096e5193c2e205c22ee2b8dfd7680f7cab77f95 100644
+--- a/ios/OpenTelemetry.swift
++++ b/ios/OpenTelemetry.swift
+@@ -289,7 +289,9 @@ extension Event.Log {
+ 
+     var encodeTimeDrops = 0
+     if let userDict = self.attributes?.value as? [String: Any] {
+-      let (typed, dropped) = otAttributesFromUserDict(userDict)
++      let (typed, dropped) = otAttributesFromUserDict(
++        withoutErrorText(userDict, isJsException: name == jsExceptionLogName)
++      )
+       attributes.append(contentsOf: typed)
+       encodeTimeDrops = dropped
+     }
+diff --git a/ios/T3Consent.swift b/ios/T3Consent.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..12fe1fad82a711bcb8f6b11ba5d88781b13ed3fb
+--- /dev/null
++++ b/ios/T3Consent.swift
+@@ -0,0 +1,113 @@
++// T3 Code: consent and error text rules added by our patch. No Expo imports, so the file compiles
++// and runs on its own in tests.
++import Foundation
++
++/// Which sessions may send. A session sends only after the app turned sending on in that same
++/// session, and only while it was never turned off in it. Turning sending off forgets every
++/// session, so no stored row can leave later. No clock is involved.
++internal struct SessionConsent: Codable, Equatable {
++  /// Enough sessions for an offline backlog. Rows of older sessions are dropped.
++  static let maxSessions = 32
++
++  var consented: [String] = []
++  /// The session that last turned sending off. It stays excluded, also after a JS reload.
++  var denied: String? = nil
++
++  /// Applies one `configure` call made in `sessionId`.
++  func applying(dispatchingEnabled: Bool?, sessionId: String?) -> SessionConsent {
++    switch dispatchingEnabled {
++    case .some(false):
++      return SessionConsent(consented: [], denied: sessionId ?? denied)
++    case .some(true):
++      guard let sessionId, sessionId != denied, !consented.contains(sessionId) else {
++        return self
++      }
++      return SessionConsent(
++        consented: Array((consented + [sessionId]).suffix(Self.maxSessions)),
++        denied: denied
++      )
++    case .none:
++      return self
++    }
++  }
++
++  func allows(_ sessionId: String?) -> Bool {
++    guard let sessionId else {
++      return false
++    }
++    return consented.contains(sessionId)
++  }
++}
++
++/// Thrown while a batch is built after this process lost its consent. Dispatch loops keep the rows
++/// on a throw, so they wait for a launch with consent instead of being skipped.
++internal struct LaunchNotConfirmed: Error {}
++
++/// Fields that can hold any text: messages, OS termination text, memory region dumps with file
++/// paths, and React component stacks.
++internal let freeTextErrorAttributes = [
++  "expo.crash.objc_exception_message",
++  "expo.crash.termination_reason",
++  "expo.crash.virtual_memory_region",
++  "expo.error.component_stack",
++]
++
++private let errorTypePattern = try! NSRegularExpression(pattern: "^[A-Za-z_$][A-Za-z0-9_$.]{0,79}$")
++private let jsFrameLocationPattern = try! NSRegularExpression(
++  pattern: #"^(?:address at )?(?:[^\s?]*/)?([A-Za-z0-9_.-]{1,80})(?:\?\S*)?:(\d{1,9}):(\d{1,9})$"#
++)
++private let maxJsFrames = 50
++
++private func firstMatch(_ pattern: NSRegularExpression, in text: String) -> NSTextCheckingResult? {
++  return pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
++}
++
++/// An identifier such as `TypeError` or `NSInvalidArgumentException`, else `Error`.
++internal func safeErrorType(_ type: String?) -> String {
++  guard let type, firstMatch(errorTypePattern, in: type) != nil else {
++    return "Error"
++  }
++  return type
++}
++
++/// Errors leave with a short type, codes, native frames and JS frame locations only.
++internal func withoutErrorText(_ attributes: [String: Any], isJsException: Bool) -> [String: Any] {
++  var attributes = attributes
++  for key in freeTextErrorAttributes {
++    attributes.removeValue(forKey: key)
++  }
++  let type = safeErrorType(attributes["exception.type"] as? String)
++  for key in ["exception.type", "exception.message"] where attributes[key] != nil {
++    attributes[key] = type
++  }
++  if let objcType = attributes["expo.crash.objc_exception_type"] {
++    attributes["expo.crash.objc_exception_type"] = safeErrorType(objcType as? String)
++  }
++  if isJsException {
++    attributes["exception.stacktrace"] = (attributes["exception.stacktrace"] as? String).flatMap(jsStackLocations)
++  }
++  return attributes
++}
++
++/// The frames of a JS stack as `at <file>:<line>:<column>` lines, or nil when it has none. Only the
++/// frame lines at the end of the stack are read, so the message above them is never kept, and each
++/// frame keeps its file name and position only: no function name, directory or query.
++internal func jsStackLocations(_ stacktrace: String) -> String? {
++  let lines = stacktrace
++    .split(separator: "\n", omittingEmptySubsequences: false)
++    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
++  let frameLines = lines.reversed().prefix { $0.hasPrefix("at ") }.reversed()
++  let frames = frameLines.compactMap { line -> String? in
++    let frame = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
++    var location = frame
++    if frame.hasSuffix(")"), let open = frame.lastIndex(of: "(") {
++      location = String(frame[frame.index(after: open)..<frame.index(before: frame.endIndex)])
++    }
++    guard let match = firstMatch(jsFrameLocationPattern, in: location) else {
++      return nil
++    }
++    let groups = (1...3).map { String(location[Range(match.range(at: $0), in: location)!]) }
++    return "at \(groups[0]):\(groups[1]):\(groups[2])"
++  }
++  return frames.isEmpty ? nil : frames.prefix(maxJsFrames).joined(separator: "\n")
++}

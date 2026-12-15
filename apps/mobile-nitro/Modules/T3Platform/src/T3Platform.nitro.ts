@@ -95,7 +95,8 @@ export declare class T3Platform extends HybridObject {
 
   /**
    * The cache file at `path`, read on the calling thread. Only for a small file the launch
-   * cannot wait a turn for.
+   * cannot wait a turn for. Only a missing file returns `undefined`. Other failures throw
+   * because an unreadable file can contain a saved opt-out.
    */
   readCacheFileSync(path: string): string | undefined;
 

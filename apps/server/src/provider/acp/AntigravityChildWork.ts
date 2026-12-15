@@ -26,11 +26,6 @@ import {
   isCutAntigravityToolText,
   sanitizeAntigravityToolPayload,
 } from "./AntigravityProtocol.ts";
-import {
-  type AntigravitySlotPathNormalizer,
-  createAntigravitySlotPathNormalizer,
-  resolveCanonicalAntigravitySlotPath,
-} from "./AntigravitySessionSlots.ts";
 
 // Field numbers from the runtime's trajectory protos (exa.cortex_pb).
 const STEP_METADATA = 5;
@@ -954,7 +949,6 @@ const capText = (value: string, limit: number) =>
 function transcriptSteps(
   contents: string,
   prompt: string,
-  slotNormalizer: AntigravitySlotPathNormalizer,
 ): ReadonlyArray<OrchestrationV2NativeChildStep> {
   const launchPrompt = prompt.trim();
   return contents.split("\n").flatMap((line) =>
@@ -973,17 +967,11 @@ function transcriptSteps(
                 status: step.status ?? null,
                 text:
                   step.content !== undefined || step.error !== undefined
-                    ? capText(
-                        slotNormalizer.rewriteText(step.content ?? step.error ?? ""),
-                        STEP_TEXT_CAP,
-                      )
+                    ? capText(step.content ?? step.error ?? "", STEP_TEXT_CAP)
                     : null,
                 toolCalls: (step.tool_calls ?? []).map((call) => ({
                   name: call.name,
-                  input: capText(
-                    JSON.stringify(slotNormalizer.rewriteValue(toolArguments(call.args))),
-                    TOOL_INPUT_CAP,
-                  ),
+                  input: capText(JSON.stringify(toolArguments(call.args)), TOOL_INPUT_CAP),
                 })),
               },
             ],
@@ -996,7 +984,6 @@ async function readChildTranscriptRaw(
   profileRoot: string,
   child: InvokeRecord["children"][number],
   byteCap: number,
-  profileRoots: ReadonlyArray<string>,
 ) {
   const expected = (
     await antigravityManagedPath(
@@ -1020,10 +1007,7 @@ async function readChildTranscriptRaw(
     } catch {
       return undefined;
     }
-    const canonicalNamed = resolveCanonicalAntigravitySlotPath(named, profileRoots) ?? named;
-    if ((await NodeFSP.realpath(canonicalNamed).catch(() => undefined)) !== expected) {
-      return undefined;
-    }
+    if ((await NodeFSP.realpath(named).catch(() => undefined)) !== expected) return undefined;
   }
   const handle = await NodeFSP.open(
     expected,
@@ -1056,13 +1040,11 @@ async function readChildTranscript(
   child: InvokeRecord["children"][number],
   prompt: string,
   byteCap: number,
-  profileRoots: ReadonlyArray<string>,
-  slotNormalizer: AntigravitySlotPathNormalizer,
 ) {
-  const raw = await readChildTranscriptRaw(profileRoot, child, byteCap, profileRoots);
+  const raw = await readChildTranscriptRaw(profileRoot, child, byteCap);
   if (raw === undefined) return undefined;
   return {
-    steps: raw.contents.length === 0 ? [] : transcriptSteps(raw.contents, prompt, slotNormalizer),
+    steps: raw.contents.length === 0 ? [] : transcriptSteps(raw.contents, prompt),
     truncated: raw.truncated,
   };
 }
@@ -1149,8 +1131,6 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
     const read = async (): Promise<SubagentTranscript> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return { entries: [] };
-      const profileRoots = [profileRoot, NodePath.resolve(input.profileDirectory)];
-      const slotNormalizer = createAntigravitySlotPathNormalizer(profileRoots);
       const record = await resolveAntigravityInvokeRecord(profileRoot, input);
       if (record === undefined) return { entries: [] };
       const { launches, children } = record;
@@ -1161,7 +1141,7 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
       const multiChild = children.length > 1;
       const perChild = await Promise.all(
         children.map(async (child, index) => {
-          const raw = await readChildTranscriptRaw(profileRoot, child, byteCap, profileRoots).catch(
+          const raw = await readChildTranscriptRaw(profileRoot, child, byteCap).catch(
             () => undefined,
           );
           if (raw === undefined || raw.contents.length === 0)
@@ -1174,10 +1154,7 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
             childLabel: multiChild ? launch?.role || child.conversationId : undefined,
             finalize: input.finalize,
             truncated: raw.truncated,
-          }).map((entry) => ({
-            ...slotNormalizer.rewriteValue(entry),
-            childKey: child.conversationId,
-          }));
+          }).map((entry) => ({ ...entry, childKey: child.conversationId }));
           return { entries, model: latestPlannerModel(raw.contents) };
         }),
       );
@@ -1228,8 +1205,6 @@ export const readAntigravityChildWork = Effect.fn("readAntigravityChildWork")(fu
   });
   if (resolved === undefined) return [];
   const { profileRoot } = resolved;
-  const profileRoots = [profileRoot, NodePath.resolve(input.profileDirectory)];
-  const slotNormalizer = createAntigravitySlotPathNormalizer(profileRoots);
   const { launches, children } = resolved.record;
   // One budget for the whole batch, so the response stays small however many children ran.
   const byteCap = Math.min(
@@ -1246,13 +1221,11 @@ export const readAntigravityChildWork = Effect.fn("readAntigravityChildWork")(fu
             child,
             launches[index]?.prompt ?? "",
             byteCap,
-            profileRoots,
-            slotNormalizer,
           ).catch(() => undefined);
           return {
             conversationId: child.conversationId,
             role: launches[index]?.role ?? "",
-            prompt: slotNormalizer.rewriteText(launches[index]?.prompt ?? ""),
+            prompt: launches[index]?.prompt ?? "",
             steps: transcript?.steps ?? null,
             truncated: transcript?.truncated ?? false,
           };

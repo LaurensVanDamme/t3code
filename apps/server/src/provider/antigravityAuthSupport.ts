@@ -159,10 +159,8 @@ export interface AntigravityAuthorizationUrl {
   readonly state: string;
 }
 
-export const ANTIGRAVITY_SHARED_APP_DATA_DIR = "antigravity-acp";
-
-export function authSupportError(detail: string, cause?: unknown) {
-  return new AcpErrors.AcpTransportError({ detail, cause });
+function authSupportError(detail: string) {
+  return new AcpErrors.AcpTransportError({ detail, cause: undefined });
 }
 
 // The 1.5 CLI answers `authenticate` with this internal error when it has no sign-in and no display.
@@ -601,7 +599,7 @@ export function buildAntigravityAcpSpawnInput(input: {
       input.profile.geminiHome,
       "--app-data-dir",
       // The CLI joins this beneath gemini-dir, including when the value is absolute.
-      input.appDataDir ?? ANTIGRAVITY_SHARED_APP_DATA_DIR,
+      input.appDataDir ?? "antigravity-acp",
       ...(input.logFile === undefined ? [] : ["--log-file", input.logFile]),
     ],
     cwd: input.cwd,

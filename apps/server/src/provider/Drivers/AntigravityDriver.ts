@@ -83,10 +83,8 @@ import {
   retireAntigravityRuntimeTempDirs,
 } from "../acp/AntigravitySessionFiles.ts";
 import {
-  clearAntigravityRuntimeSlotAuthFiles,
-  prepareAntigravityRuntimeSlot,
-  removeAntigravityRuntimeSlot,
-  retireAntigravityRuntimeSlots,
+  acquireAntigravityRuntimeSlot,
+  releaseAntigravityRuntimeSlots,
 } from "../acp/AntigravitySessionSlots.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -490,10 +488,13 @@ export const AntigravityDriver: ProviderDriver<
       );
       yield* Effect.forkScoped(removeRetired);
     }
-    const removeRetiredSlots = yield* retireAntigravityRuntimeSlots(profileDirectory).pipe(
+    yield* releaseAntigravityRuntimeSlots(profileDirectory).pipe(
       Effect.provideService(Path.Path, path),
+      Effect.provideService(HostProcess.Platform, hostPlatform),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not clean up Antigravity runtime slots.", { error }),
+      ),
     );
-    yield* Effect.forkScoped(removeRetiredSlots);
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER,
       instanceId,
@@ -667,26 +668,14 @@ export const AntigravityDriver: ProviderDriver<
             : cause,
         ),
       );
-      let appDataDir: string | undefined;
-      if (appDataMode === "isolated") {
-        const slotId = yield* random.uuidV4();
-        const prepared = yield* prepareAntigravityRuntimeSlot({
-          profileDirectory: profile.geminiHome,
-          slotId,
-        }).pipe(
-          Effect.provideService(HostProcess.Platform, hostPlatform),
-          Effect.provideService(Path.Path, path),
-        );
-        yield* Effect.addFinalizer(() =>
-          removeAntigravityRuntimeSlot(prepared.slotDir, prepared.canonicalDir).pipe(
-            Effect.provideService(Path.Path, path),
-            Effect.catch(() =>
-              Effect.logWarning("Could not remove an Antigravity runtime slot directory."),
-            ),
-          ),
-        );
-        appDataDir = prepared.appDataDir;
-      }
+      // Finished slots are reused, so their count stays at peak concurrency.
+      const appDataDir =
+        appDataMode === "isolated"
+          ? yield* acquireAntigravityRuntimeSlot(profileDirectory).pipe(
+              Effect.provideService(HostProcess.Platform, hostPlatform),
+              Effect.provideService(Path.Path, path),
+            )
+          : undefined;
       // Read after the profile is prepared: on Windows that copies the user's current mcp_config.json.
       const profileMcpNames = yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -1003,19 +992,7 @@ export const AntigravityDriver: ProviderDriver<
         Effect.suspend(() => provider.onSignedIn).pipe(
           Effect.andThen(publishCatalog(started, runtime)),
         ),
-      onSignedOut: clearAntigravityRuntimeSlotAuthFiles(profileDirectory).pipe(
-        Effect.provideService(Path.Path, path),
-        Effect.mapError(
-          (cause) =>
-            new ProviderSetupError({
-              instanceId,
-              operation: "logout",
-              detail: cause.detail ?? cause.message,
-              cause,
-            }),
-        ),
-        Effect.ensuring(Effect.suspend(() => provider.onSignedOut)),
-      ),
+      onSignedOut: Effect.suspend(() => provider.onSignedOut),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
     });

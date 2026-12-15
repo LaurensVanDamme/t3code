@@ -464,7 +464,6 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             h.profileDirectory,
             "--app-data-dir",
           ]);
-          expect(launch.args[4]).toMatch(/^runtime-slots[/\\][0-9a-f-]+$/);
           expect(launch.profileDirectory).toBe(h.profileDirectory);
           expect(launch.forceFileStorage).toBe("1");
           expect(launch.extendEnv).toBe(false);
@@ -578,7 +577,6 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             h.profileDirectory,
             "--app-data-dir",
           ]);
-          expect(launchArgs[4]).toMatch(/^runtime-slots[/\\][0-9a-f-]+$/);
           expect(
             (yield* h.readRequests)
               .slice(requestsBefore)
@@ -590,10 +588,10 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               .map((request) => request.params?.value),
           ).toEqual(["default"]);
         }
-        const allAgentSlots = h.launches
-          .filter((launch) => launch.agent)
-          .map((launch) => launch.args[4]);
-        expect(new Set(allAgentSlots).size).toBe(allAgentSlots.length);
+        // Finished refreshes and title generation hand slot 0 back; the three open sessions never share one.
+        expect(h.launches.filter((launch) => launch.agent).map((launch) => launch.args[4])).toEqual(
+          ["0", "0", "0", "0", "1", "2"].map((slot) => `runtime-slots/${slot}`),
+        );
       }),
   );
 

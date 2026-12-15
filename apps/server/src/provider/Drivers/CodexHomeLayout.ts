@@ -33,11 +33,13 @@ const KNOWN_SHARED_DIRECTORIES = [
 // Codex writes these through the shadow home's links; a real one holds data setup must not hide.
 const KNOWN_SHARED_DIRECTORY_NAMES = new Set<string>(KNOWN_SHARED_DIRECTORIES);
 
-// auth.lock guards the shadow home's private auth.json. The cloud caches are signed per ChatGPT
-// identity, and Codex replaces them and its global state by rename, which would break a link.
+// auth.lock and auth.json.lock guard the shadow home's private auth.json. The cloud caches are
+// signed per ChatGPT identity, and Codex replaces them and its global state by rename, which would
+// break a link.
 const PRIVATE_ENTRY_NAMES = new Set([
   "auth.json",
   "auth.lock",
+  "auth.json.lock",
   "models_cache.json",
   "cloud-config-bundle-cache.json",
   "cloud-requirements-cache.json",

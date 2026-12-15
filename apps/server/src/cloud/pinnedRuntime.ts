@@ -564,36 +564,48 @@ export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInst
       HttpClientError.isHttpClientError(error.cause) &&
       error.cause.response?.status === 404));
 
-// Windows flushes only handles opened for writing and cannot open directories; NTFS journals
-// the rename itself.
+// Windows flushes only handles opened for writing and has no directory fsync (EPERM), so
+// directories are skipped there; NTFS journals the rename itself.
 const syncPath = (fs: FileSystem.FileSystem, platform: NodeJS.Platform, target: string) =>
   fs.open(target, { flag: platform === "win32" ? "r+" : "r" }).pipe(
     Effect.flatMap((file) => file.sync),
     Effect.scoped,
   );
 
-/** Flushes a tree tar left in the page cache, so a crash after publishing cannot leave it truncated. */
-const syncTree = (
+const listTreeToSync = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   platform: NodeJS.Platform,
   directory: string,
-): Effect.Effect<void, PlatformError.PlatformError> =>
+): Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError> =>
   fs.readDirectoryEntries(directory).pipe(
     Effect.flatMap((entries) =>
-      Effect.forEach(
-        entries,
-        (entry) => {
-          const target = path.join(directory, entry.name);
-          if (entry.type === "Directory") return syncTree(fs, path, platform, target);
-          if (entry.type === "File") return syncPath(fs, platform, target);
-          return Effect.void;
-        },
-        { concurrency: 16, discard: true },
-      ),
+      Effect.forEach(entries, (entry) => {
+        const target = path.join(directory, entry.name);
+        if (entry.type === "Directory") return listTreeToSync(fs, path, platform, target);
+        return Effect.succeed(entry.type === "File" ? [target] : []);
+      }),
     ),
-    Effect.andThen(platform === "win32" ? Effect.void : syncPath(fs, platform, directory)),
+    Effect.map((children) =>
+      platform === "win32" ? children.flat() : [...children.flat(), directory],
+    ),
   );
+
+/** Flushes a tree tar left in the page cache, so a crash after publishing cannot leave it truncated. */
+const syncTree = Effect.fn("cloud.pinned_runtime.sync_tree")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  platform: NodeJS.Platform,
+  directory: string,
+) {
+  const targets = yield* listTreeToSync(fs, path, platform, directory);
+  // This can run inside the live server, whose fs, dns and zlib work shares libuv's 4 threads;
+  // more flushes in flight would only queue ahead of it.
+  yield* Effect.forEach(targets, (target) => syncPath(fs, platform, target), {
+    concurrency: 4,
+    discard: true,
+  });
+});
 
 const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,

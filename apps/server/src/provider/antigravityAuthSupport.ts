@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 
 import type { AntigravityAuthMethod, ProviderInstanceId } from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
@@ -21,6 +22,7 @@ import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStr
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityUserSkillDirectories,
+  antigravityUserSkillFolders,
   resolveAntigravityUserHome,
 } from "./Drivers/AntigravitySkills.ts";
 
@@ -308,15 +310,54 @@ class AntigravitySkillLinkError extends Schema.TaggedError<AntigravitySkillLinkE
 const antigravityUserConfigFiles = [
   ["AGENTS.md"],
   ["GEMINI.md"],
-  ["config", "skills.json"],
   ["config", "mcp_config.json"],
 ] as const;
 
-/** Private GEMINI_HOME isolates credentials and hooks; link global skills, rules and MCP servers from the real ~/.gemini. */
+const PROFILE_SKILLS_CONFIG = ["config", "skills.json"] as const;
+const SkillsConfigSource = Schema.Struct({ path: Schema.String });
+const encodeSkillsConfig = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      inherits: Schema.optional(Schema.Array(SkillsConfigSource)),
+      entries: Schema.optional(Schema.Array(SkillsConfigSource)),
+    }),
+  ),
+);
+
+/**
+ * The profile's skills.json lists the user's skill folders and skills.json by their own paths.
+ * Linked in under the profile, agy refused to read a skill that resolves outside --gemini-dir and
+ * spent its skill budget on the long profile path it advertised for each one.
+ */
+const antigravityProfileSkillsConfig = Effect.fn("antigravityProfileSkillsConfig")(function* (
+  userHome: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const isType = (target: string, type: FileSystem.File.Type) =>
+    fs.stat(target).pipe(
+      Effect.map((info) => info.type === type),
+      Effect.orElseSucceed(() => false),
+    );
+  const entries = (yield* Effect.filter(antigravityUserSkillFolders(path, userHome), (directory) =>
+    isType(directory, "Directory"),
+  )).map((directory) => ({ path: directory }));
+  const userConfig = path.join(userHome, ".gemini", ...PROFILE_SKILLS_CONFIG);
+  const inherits = (yield* isType(userConfig, "File")) ? [{ path: userConfig }] : [];
+  if (entries.length === 0 && inherits.length === 0) return undefined;
+  return `${encodeSkillsConfig({
+    ...(inherits.length > 0 ? { inherits } : {}),
+    ...(entries.length > 0 ? { entries } : {}),
+  })}\n`;
+});
+
+/** Private GEMINI_HOME isolates credentials and hooks; link global rules and MCP servers from the real ~/.gemini. */
 const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(function* (input: {
   readonly profileDirectory: string;
   readonly userHome: string;
   readonly platform: NodeJS.Platform;
+  /** Only when the profile keeps a skills.json of its own, which cannot list the user's folders. */
+  readonly linkSkillFolders: boolean;
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -324,9 +365,26 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
   const links = antigravityUserSkillDirectories(path, input.profileDirectory);
   const targets = antigravityUserSkillDirectories(path, userGemini);
   const directoryType = input.platform === "win32" ? "junction" : "dir";
+  if (!input.linkSkillFolders) {
+    for (const link of links) {
+      if (Option.isNone(yield* fs.readLink(link).pipe(Effect.option))) continue;
+      yield* fs.remove(link).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Antigravity skill folder link could not be removed.", {
+            link,
+            error,
+          }),
+        ),
+      );
+    }
+  }
   for (const [link, target, type] of [
-    [links[0], targets[0], directoryType],
-    [links[1], targets[1], directoryType],
+    ...(input.linkSkillFolders
+      ? ([
+          [links[0], targets[0], directoryType],
+          [links[1], targets[1], directoryType],
+        ] as const)
+      : []),
     [
       path.join(input.profileDirectory, "config", "rules"),
       path.join(userGemini, "config", "rules"),
@@ -394,63 +452,78 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
   }
 });
 
-const RuleCopiesJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-const decodeRuleCopies = Schema.decodeUnknownOption(RuleCopiesJson);
-const encodeRuleCopies = Schema.encodeSync(RuleCopiesJson);
+const ProfileCopiesJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+const decodeProfileCopies = Schema.decodeUnknownOption(ProfileCopiesJson);
+const encodeProfileCopies = Schema.encodeSync(ProfileCopiesJson);
 
-/** Copies refresh each launch; the recorded copy keeps a file the profile owns or edited untouched. */
-const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles")(
-  function* (input: {
-    readonly profileDirectory: string;
-    readonly userHome: string;
-  }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const manifestPath = path.join(input.profileDirectory, ".t3-rule-copies.json");
-    const readOptional = (file: string) =>
-      fs.readFileString(file).pipe(Effect.orElseSucceed((): string | undefined => undefined));
-    const manifestText = yield* readOptional(manifestPath);
-    const copies: Record<string, string> = {
-      ...Option.getOrElse(decodeRuleCopies(manifestText), () => ({})),
-    };
-    for (const segments of antigravityUserConfigFiles) {
-      const key = segments.join("/");
-      const link = path.join(input.profileDirectory, ...segments);
-      const target = path.join(input.userHome, ".gemini", ...segments);
-      yield* Effect.gen(function* () {
-        const current = yield* readOptional(link);
-        if (current !== undefined && current !== "" && current !== copies[key]) {
-          delete copies[key];
-          return;
-        }
-        const source = yield* readOptional(target);
-        if (source === undefined) {
-          if (current !== undefined) yield* fs.remove(link);
-          delete copies[key];
-          return;
-        }
-        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-        yield* fs.writeFileString(link, source);
-        copies[key] = source;
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Antigravity user configuration is not copied into the profile.", {
-            link,
-            target,
+/**
+ * Rewritten when they change; the recorded copy keeps a file the profile owns or edited untouched.
+ * Returns the files left as they were: the profile's own, or ones that could not be written.
+ */
+const writeAntigravityProfileFiles = Effect.fn("writeAntigravityProfileFiles")(function* (input: {
+  readonly profileDirectory: string;
+  readonly files: ReadonlyArray<{
+    readonly segments: ReadonlyArray<string>;
+    readonly contents: string | undefined;
+  }>;
+}): Effect.fn.Return<ReadonlySet<string>, never, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // Also records the generated skills.json; the old name keeps existing Windows records.
+  const manifestPath = path.join(input.profileDirectory, ".t3-rule-copies.json");
+  const readOptional = (file: string) =>
+    fs.readFileString(file).pipe(Effect.orElseSucceed((): string | undefined => undefined));
+  const manifestText = yield* readOptional(manifestPath);
+  const copies: Record<string, string> = {
+    ...Option.getOrElse(decodeProfileCopies(manifestText), () => ({})),
+  };
+  const kept = new Set<string>();
+  for (const { segments, contents } of input.files) {
+    const key = segments.join("/");
+    const file = path.join(input.profileDirectory, ...segments);
+    yield* Effect.gen(function* () {
+      const current = yield* readOptional(file);
+      // A launch running alongside this one may already have written the same contents.
+      if (
+        current !== undefined &&
+        current !== "" &&
+        current !== copies[key] &&
+        current !== contents
+      ) {
+        delete copies[key];
+        kept.add(key);
+        return;
+      }
+      if (contents === undefined) {
+        if (current !== undefined) yield* fs.remove(file, { force: true });
+        delete copies[key];
+        return;
+      }
+      // Renamed into place, so an agy starting now never reads a half-written file.
+      if (current !== contents) yield* writeFileStringAtomically({ filePath: file, contents });
+      copies[key] = contents;
+    }).pipe(
+      Effect.catch((error) => {
+        kept.add(key);
+        return Effect.logWarning(
+          "Antigravity user configuration is not written into the profile.",
+          {
+            file,
             error,
-          }),
-        ),
-      );
-    }
-    yield* fs
-      .writeFileString(manifestPath, encodeRuleCopies(copies))
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
-        ),
-      );
-  },
-);
+          },
+        );
+      }),
+    );
+  }
+  const manifest = encodeProfileCopies(copies);
+  if (manifest === manifestText) return kept;
+  yield* writeFileStringAtomically({ filePath: manifestPath, contents: manifest }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
+    ),
+  );
+  return kept;
+});
 
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
@@ -575,10 +648,35 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         authSupportError("The Antigravity profile settings could not be written."),
       ),
     );
-  yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
-  if (platform === "win32") {
-    yield* copyAntigravityUserConfigFiles({ profileDirectory: geminiHome, userHome });
+  const readUserFile = (segments: ReadonlyArray<string>) =>
+    fs
+      .readFileString(path.join(userHome, ".gemini", ...segments))
+      .pipe(Effect.orElseSucceed((): string | undefined => undefined));
+  // Earlier launches linked the profile's skills.json to ~/.gemini's: never write through it.
+  const skillsConfig = path.join(geminiHome, ...PROFILE_SKILLS_CONFIG);
+  if (Option.isSome(yield* fs.readLink(skillsConfig).pipe(Effect.option))) {
+    yield* fs.remove(skillsConfig, { force: true }).pipe(Effect.ignore({ log: true }));
   }
+  const kept = yield* writeAntigravityProfileFiles({
+    profileDirectory: geminiHome,
+    files: [
+      {
+        segments: PROFILE_SKILLS_CONFIG,
+        contents: yield* antigravityProfileSkillsConfig(userHome),
+      },
+      ...(platform === "win32"
+        ? yield* Effect.forEach(antigravityUserConfigFiles, (segments) =>
+            readUserFile(segments).pipe(Effect.map((contents) => ({ segments, contents }))),
+          )
+        : []),
+    ],
+  });
+  yield* linkAntigravityUserConfig({
+    profileDirectory: geminiHome,
+    userHome,
+    platform,
+    linkSkillFolders: kept.has(PROFILE_SKILLS_CONFIG.join("/")),
+  });
   return profile;
 });
 

@@ -358,7 +358,7 @@ export function ChunkedMarkdown(props: {
         breaks: false,
         escapeHtml: false,
         insights: false,
-        extensions: chunkExtensions(footnotesMode) ?? NO_EXTENSIONS,
+        extensions: chunkExtensions(footnotesMode) ?? FILE_MARKDOWN,
       }),
     );
     fragmentsByPiece.set(item.chunk, fragments);

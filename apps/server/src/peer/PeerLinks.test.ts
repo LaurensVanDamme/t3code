@@ -631,8 +631,9 @@ it.effect(
         expect((yield* Ref.get(b.bearers)).length).toBeGreaterThan(0);
 
         // Linked through an address that encrypts, the token never falls back
-        // to the LAN one, whether the address was typed or the machine picked.
-        // An address alone never moves a link, so the typed one starts afresh.
+        // to the LAN one, whether either address was typed first or the
+        // machine picked. An address alone never moves a link, so the typed
+        // one starts afresh.
         yield* a.links.unlink(box.environmentId);
         const typed = yield* a.links.link({
           url: lan,
@@ -641,6 +642,13 @@ it.effect(
           access: "auto",
         });
         expect(typed.urls).toEqual([b.url]);
+        const typedEncrypted = yield* a.links.link({
+          url: b.url,
+          alternateUrls: [lan],
+          pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+          access: "auto",
+        });
+        expect(typedEncrypted.urls).toEqual([b.url]);
         const picked = yield* a.links.link({
           url: lan,
           alternateUrls: [b.url],

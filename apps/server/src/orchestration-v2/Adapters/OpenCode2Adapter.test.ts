@@ -761,11 +761,19 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         rule("edit", "/home/.opencode/plan/*", "allow"),
         rule("external_directory", "/home/.opencode/plan/*", "allow"),
       ];
+      const [planEdit, planDirectory] = planPaths.slice(buildPaths.length);
+      const createRules = [
+        rule("*", "*", "allow"),
+        rule("edit", "*", "deny"),
+        planEdit!,
+        ...mcpRules,
+      ];
+      // The plan turn replays the plan agent's own outside-directory allow in its native order.
       const planRules = [
         rule("*", "*", "allow"),
-        ...buildPaths,
+        planDirectory!,
         rule("edit", "*", "deny"),
-        ...planPaths.slice(buildPaths.length),
+        planEdit!,
         ...mcpRules,
       ];
       const planAgents = {
@@ -794,10 +802,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...req("agent.list", "<any>", planAgents),
         ...reqData(
           "session.create",
-          { location: { directory: WORK }, model: "<any>", permissions: planRules },
-          sessionInfo({ permissions: planRules }),
+          { location: { directory: WORK }, model: "<any>", permissions: createRules },
+          sessionInfo({ permissions: createRules }),
         ),
         ...req("session.switchAgent", { sessionID: SESSION, agent: "plan" }),
+        ...req("session.update", { sessionID: SESSION, permissions: planRules }),
         ...withInstructions([
           ...promptSeq(),
           execOk(),
@@ -1945,7 +1954,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
   );
 
   it.effect.each(["auto", "full-access"] as const)(
-    "retains ordered native edit denies and exceptions in %s plan mode",
+    "retains ordered native denies and exceptions in %s plan mode",
     (runtimeMode) =>
       Effect.gen(function* () {
         const privatePath = rule("edit", "/plans/private/*", "allow");
@@ -1954,8 +1963,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         const externalDeny = rule("external_directory", "/private/*", "deny");
         const externalAsk = rule("external_directory", "/private/reference/*", "ask");
         const externalFallback = rule("external_directory", "*", "ask");
+        const sharedAllow = rule("external_directory", "/shared/*", "allow");
+        const sharedDeny = rule("external_directory", "/shared/private/*", "deny");
         const permissions = [
           runtimeMode === "full-access" ? t3Rules[0] : supervisedRules[0],
+          ...(runtimeMode === "full-access" ? [] : buildPaths),
           // Native outside-directory rules keep their order, ahead of any session grant.
           externalDeny,
           ...(runtimeMode === "full-access"
@@ -1964,8 +1976,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
                 { ...externalFallback, effect: "allow" },
               ]
             : [externalAsk, externalFallback]),
+          sharedAllow,
+          sharedDeny,
           rule("edit", "*", "deny"),
-          ...buildPaths,
           privatePath,
           denied,
           allowed,
@@ -1986,6 +1999,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
                 externalDeny,
                 externalAsk,
                 externalFallback,
+                sharedAllow,
+                sharedDeny,
               ],
             })),
           }),

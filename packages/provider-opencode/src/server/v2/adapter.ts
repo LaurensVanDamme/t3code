@@ -651,12 +651,16 @@ const agentPaths = (rules: ReadonlyArray<Rule>) =>
   );
 
 // Plan's edit deny is re-opened only by native edit allows, replayed in order with edit denies so a
-// later deny still wins. Other rules stay where Auto and Full access put them, before session grants.
-const planPaths = (rules: ReadonlyArray<Rule>) =>
+// later deny still wins. Replayed native rules already hold outside-directory allows in order;
+// repeating one after them would override a narrower native deny.
+const planPaths = (rules: ReadonlyArray<Rule>, replay: boolean) =>
   rules.filter((entry) =>
     entry.action === "edit"
       ? entry.effect === "deny" || (entry.effect === "allow" && entry.resource !== "*")
-      : entry.action === "external_directory" && entry.effect === "allow" && entry.resource !== "*",
+      : !replay &&
+        entry.action === "external_directory" &&
+        entry.effect === "allow" &&
+        entry.resource !== "*",
   );
 
 const nativeSessionRules = (rules: ReadonlyArray<Rule>, policy: RulesPolicy) => {
@@ -4460,7 +4464,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           thread.parentSessionId === undefined);
       const nativeRules = yield* rulesForAgents(thread.directory, [thread.agent]);
       const paths = plan
-        ? planPaths(yield* rulesForAgents(thread.directory, [thread.agent, "plan"]))
+        ? planPaths(yield* rulesForAgents(thread.directory, [thread.agent, "plan"]), replay)
         : replay
           ? []
           : agentPaths(nativeRules);

@@ -941,9 +941,9 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   ),
   target: Schema.optional(
     Schema.Struct({
-      providerInstanceId: OrchestratorMcpTarget.fields.providerInstanceId,
+      providerInstanceId: Schema.optional(ProviderInstanceId),
       model: OrchestratorMcpTarget.fields.model,
-      options: OrchestratorMcpTarget.fields.options,
+      options: Schema.optional(OrchestratorMcpTargetOptions),
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

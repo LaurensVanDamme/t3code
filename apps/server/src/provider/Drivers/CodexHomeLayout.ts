@@ -1,4 +1,5 @@
 import { ProviderDriverKind, type CodexSettings } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -508,30 +509,42 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
   });
   if (strandedSidecars.length > 0) {
     const unusedPath = path.join(effectiveHomePath, UNUSED_SQLITE_DIRECTORY);
-    // rename replaces an existing file, which may be one an earlier setup moved.
-    const moveAside = (entryName: string) =>
-      fileSystem.exists(path.join(unusedPath, entryName)).pipe(
-        Effect.flatMap((taken) =>
-          taken
-            ? Effect.succeed(false)
-            : fileSystem
-                .rename(path.join(effectiveHomePath, entryName), path.join(unusedPath, entryName))
-                .pipe(Effect.as(true)),
-        ),
-        Effect.orElseSucceed(() => false),
+    const setupTime = DateTime.formatIso(yield* DateTime.now).replace(/[:.]/g, "-");
+    // rename replaces an existing file, which may be one an earlier setup moved, so each setup
+    // moves into a fresh folder.
+    const movedTo = yield* fileSystem.makeDirectory(unusedPath, { recursive: true }).pipe(
+      Effect.andThen(
+        fileSystem.makeTempDirectory({ directory: unusedPath, prefix: `${setupTime}-` }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const moved = yield* Effect.filter(strandedSidecars, (entryName) =>
+      movedTo === undefined
+        ? Effect.succeed(false)
+        : fileSystem
+            .rename(path.join(effectiveHomePath, entryName), path.join(movedTo, entryName))
+            .pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            ),
+    );
+    if (movedTo !== undefined && moved.length === 0) {
+      yield* fileSystem.remove(movedTo).pipe(Effect.ignore);
+    }
+    // A concurrent setup of this shadow home may have moved them already.
+    const notMoved = yield* Effect.filter(
+      strandedSidecars.filter((entryName) => !moved.includes(entryName)),
+      (entryName) =>
+        fileSystem
+          .exists(path.join(effectiveHomePath, entryName))
+          .pipe(Effect.orElseSucceed(() => true)),
+    );
+    if (moved.length > 0 || notMoved.length > 0) {
+      yield* Effect.logWarning(
+        "Codex shadow home had SQLite files that no database there uses. They may hold history the shared home lacks, so they were moved aside; any that could not be moved stay in place.",
+        { movedTo: moved.length > 0 ? movedTo : undefined, moved, notMoved },
       );
-    const moved = yield* fileSystem.makeDirectory(unusedPath, { recursive: true }).pipe(
-      Effect.andThen(Effect.filter(strandedSidecars, moveAside)),
-      Effect.orElseSucceed((): ReadonlyArray<string> => []),
-    );
-    yield* Effect.logWarning(
-      "Codex shadow home had SQLite files that no database there uses. They may hold history the shared home lacks, so they were moved aside; any that could not be moved stay in place.",
-      {
-        movedTo: unusedPath,
-        moved,
-        notMoved: strandedSidecars.filter((entryName) => !moved.includes(entryName)),
-      },
-    );
+    }
   }
 
   yield* Effect.forEach(

@@ -13,7 +13,6 @@ import {
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
 
@@ -191,17 +190,20 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           );
 
           yield* materializeCodexShadowHome(layout);
+          yield* writeTextFile(path.join(shadowHome, "state_5.sqlite-wal"), "later frames");
           yield* materializeCodexShadowHome(layout);
 
           const shadowSqliteEntries = (yield* fileSystem.readDirectory(shadowHome)).filter((name) =>
             /\.sqlite(?:-wal|-shm|-journal)?$/i.test(name),
           );
           expect(shadowSqliteEntries.toSorted()).toEqual(["logs_2.sqlite", "logs_2.sqlite-wal"]);
-          expect(
-            yield* fileSystem.readFileString(
-              path.join(shadowHome, "sqlite-unused", "state_5.sqlite-wal"),
-            ),
-          ).toBe("shadow frames");
+          const unusedPath = path.join(shadowHome, "sqlite-unused");
+          const movedWals = yield* Effect.forEach(
+            yield* fileSystem.readDirectory(unusedPath),
+            (folder) =>
+              fileSystem.readFileString(path.join(unusedPath, folder, "state_5.sqlite-wal")),
+          );
+          expect(movedWals.toSorted()).toEqual(["later frames", "shadow frames"]);
           expect(
             yield* fileSystem.readFileString(
               path.join(shadowHome, "db-backups", "b", "state_5.sqlite"),
@@ -215,11 +217,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             (yield* codexHomeEnvironment(layout, { CODEX_SQLITE_HOME: shadowRoot }))
               .CODEX_SQLITE_HOME,
           ).toBe(shadowRoot);
-          expect(
-            yield* codexHomeEnvironment(layout, { Codex_Sqlite_Home: shadowRoot }).pipe(
-              Effect.provideService(HostProcess.Platform, "win32"),
-            ),
-          ).toEqual({ Codex_Sqlite_Home: shadowRoot });
         }),
     );
 

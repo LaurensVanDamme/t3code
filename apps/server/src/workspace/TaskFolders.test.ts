@@ -555,7 +555,7 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
   ),
 );
 
-it.live("keeps a worktree while another project's folder lies inside it", () =>
+it.live("keeps a hand-made worktree, or one while another project's folder lies inside it", () =>
   withState((state) =>
     Effect.gen(function* () {
       const { fileSystem, path, tmp, run, repository } = yield* fixture;
@@ -572,9 +572,18 @@ it.live("keeps a worktree while another project's folder lies inside it", () =>
           projectCommands: "permitted",
         });
 
+      // A worktree the user made outside T3 Code's folders keeps its uncommitted work.
+      const handMade = path.join(tmp, "hand-made");
+      yield* run(api, "worktree", "add", "-q", "-b", "hand-made", handMade);
+      yield* fileSystem.writeFileString(path.join(handMade, "README.md"), "wip\n");
+      assert.isFalse((yield* taskFolders.worktreeThreadIds(handMade)).managed);
+      assert.include((yield* remove(handMade).pipe(Effect.flip)).message, "did not create");
+      assert.equal(yield* fileSystem.readFileString(path.join(handMade, "README.md")), "wip\n");
+
       // A project added through a symbolic link into a plain worktree.
-      const plain = path.join(tmp, "plain");
+      const plain = path.join((yield* ServerConfig.ServerConfig).worktreesDir, "api", "plain");
       yield* run(api, "worktree", "add", "-q", "-b", "plain", plain);
+      assert.isTrue((yield* taskFolders.worktreeThreadIds(plain)).managed);
       const link = path.join(tmp, "link");
       yield* fileSystem.symlink(plain, link);
       state.otherProjectRoots = [link];

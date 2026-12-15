@@ -52,7 +52,10 @@ import {
   removeEmptyDirectory,
   type RemoveEmptyDirectoryError,
 } from "../vcs/removeEmptyDirectory.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import {
+  makeIsInsideManagedWorktreesDirectory,
+  resolveWorktreesDirectory,
+} from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "./LayoutCommandApprovals.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
@@ -234,7 +237,8 @@ export class TaskFolders extends Context.Service<
     }) => Effect.Effect<TaskFolderRemoval, TaskFolderError>;
     /**
      * Removes the worktree at `path` for good, or the whole task folder when `path` is its root
-     * or project folder. Refuses while a registered project's folder lies inside what would go.
+     * or project folder. Refuses a checkout outside T3 Code's worktree folders, and refuses while
+     * a registered project's folder lies inside what would go.
      */
     readonly removeWorktree: (input: {
       readonly cwd: string;
@@ -244,11 +248,16 @@ export class TaskFolders extends Context.Service<
     }) => Effect.Effect<void, TaskFolderError | GitCommandError>;
     /**
      * Threads using the worktree at `worktreePath`, archived ones included: at it or in a folder
-     * inside it, as written or once symbolic links are resolved.
+     * inside it, as written or once symbolic links are resolved. `managed` says whether it is
+     * inside T3 Code's worktree folders, the only checkouts `removeWorktree` removes.
      */
-    readonly worktreeThreadIds: (
-      worktreePath: string,
-    ) => Effect.Effect<ReadonlyArray<ThreadId>, TaskFolderError>;
+    readonly worktreeThreadIds: (worktreePath: string) => Effect.Effect<
+      {
+        readonly threadIds: ReadonlyArray<ThreadId>;
+        readonly managed: boolean;
+      },
+      TaskFolderError
+    >;
     /** Renames the branch in every checkout to one name free in all of them. */
     readonly renameBranch: (input: {
       readonly root: string;
@@ -433,6 +442,7 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const config = yield* ServerConfig.ServerConfig;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const isInsideManagedWorktreesDirectory = yield* makeIsInsideManagedWorktreesDirectory;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitWorkflowService.GitWorkflowService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
@@ -1818,14 +1828,24 @@ const make = Effect.gen(function* () {
     const bindings = yield* projections
       .getThreadWorktreePaths({ includeArchived: true })
       .pipe(Effect.mapError(fail("read", "Could not list the threads' worktrees")));
-    return yield* findWorktreeThreadIds(bindings, worktreePath).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-    );
+    return {
+      threadIds: yield* findWorktreeThreadIds(bindings, worktreePath).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
+      managed: yield* isInsideManagedWorktreesDirectory(worktreePath),
+    };
   });
 
   const removeWorktree: TaskFolders["Service"]["removeWorktree"] = Effect.fn(
     "TaskFolders.removeWorktree",
   )(function* (input) {
+    // A checkout the user made is theirs, with whatever uncommitted work it holds.
+    if (!(yield* isInsideManagedWorktreesDirectory(input.path))) {
+      return yield* new TaskFolderError({
+        operation: "remove",
+        detail: "T3 Code did not create this worktree, so it was kept.",
+      });
+    }
     const target = path.resolve(input.cwd, input.path);
     const found = yield* store.findContaining(target);
     const taskFolder =
